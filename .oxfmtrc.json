@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "arrowParens": "always",
+  "bracketSpacing": true,
+  "semi": true,
+  "useTabs": false,
+  "trailingComma": "none",
+  "jsxSingleQuote": true,
+  "singleQuote": true,
+  "tabWidth": 2,
+  "endOfLine": "lf",
+  "sortTailwindcss": {
+    "stylesheet": "./apps/desktop/src/renderer/src/styles/globals.css",
+    "functions": ["cn", "cva"]
+  },
+  "ignorePatterns": [
+    ".tanstack/**",
+    ".agents/**",
+    ".claude/**",
+    "**/dist/**",
+    "**/build/**",
+    "node_modules/**",
+    "scripts/**",
+    "**/routeTree.gen.ts",
+    "pnpm-lock.yaml",
+    "CHANGELOG.md",
+    "**/out/**"
+  ],
+  "overrides": [
+    {
+      "files": ["*.md", "*.mdc"],
+      "options": {
+        "proseWrap": "preserve"
+      }
+    }
+  ]
+}

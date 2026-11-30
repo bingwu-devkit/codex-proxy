@@ -1,0 +1,33 @@
+{
+  "$schema": "https://turborepo.dev/schema.json",
+  "envMode": "loose",
+  "globalDependencies": ["tsconfig.base.json"],
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "start": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "persistent": true
+    },
+    "typecheck": {
+      "dependsOn": ["^typecheck"]
+    },
+    "@codex-proxy/desktop#typecheck": {
+      "dependsOn": ["^typecheck"],
+      "outputs": ["src/renderer/src/routeTree.gen.ts"]
+    },
+    "build": {
+      "dependsOn": ["^build", "typecheck"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*", "src/renderer/.env*"],
+      "env": ["MAIN_VITE_*", "NODE_ENV", "PRELOAD_VITE_*", "RENDERER_VITE_*", "VITE_*"],
+      "outputs": ["out/**"]
+    },
+    "package:win": {
+      "dependsOn": ["build"],
+      "cache": false
+    }
+  }
+}

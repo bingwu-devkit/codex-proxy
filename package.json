@@ -1,0 +1,26 @@
+{
+  "name": "codex-proxy",
+  "private": true,
+  "scripts": {
+    "dev": "turbo run dev --filter=@codex-proxy/desktop",
+    "start": "turbo run start --filter=@codex-proxy/desktop",
+    "build": "turbo run build",
+    "build:win": "turbo run package:win --filter=@codex-proxy/desktop",
+    "typecheck": "turbo run typecheck",
+    "lint": "oxlint && pnpm run lint:deprecated",
+    "lint:deprecated": "oxlint --type-aware -A all -D typescript/no-deprecated --ignore-pattern \"**/components/ui/**\" --ignore-pattern \"**/components/data-table/**\" --ignore-pattern \"**/hooks/use-data-table.ts\" apps/desktop/src/renderer/src",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt --write .",
+    "format:check": "oxfmt --check ."
+  },
+  "devDependencies": {
+    "oxfmt": "catalog:",
+    "oxlint": "catalog:",
+    "oxlint-tsgolint": "catalog:",
+    "turbo": "catalog:"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "pnpm@12.21.0"
+}

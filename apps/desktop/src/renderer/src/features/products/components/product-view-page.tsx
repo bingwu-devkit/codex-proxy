@@ -1,0 +1,20 @@
+import { useSuspenseQuery } from '@tanstack/react-query';
+import ProductForm from './product-form';
+import { productByIdOptions } from '../api/queries';
+
+type TProductViewPageProps = {
+  productId: string;
+};
+
+export default function ProductViewPage({ productId }: TProductViewPageProps) {
+  if (productId === 'new') {
+    return <ProductForm initialData={null} pageTitle='Create New Product' />;
+  }
+
+  return <EditProductView productId={Number(productId)} />;
+}
+
+function EditProductView({ productId }: { productId: number }) {
+  const { data } = useSuspenseQuery(productByIdOptions(productId));
+  return <ProductForm initialData={data.product} pageTitle='Edit Product' />;
+}

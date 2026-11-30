@@ -1,0 +1,17 @@
+appId: com.bingwu.codexproxy
+productName: Codex Proxy
+directories:
+  buildResources: build
+  output: dist
+files:
+  - out/**/*
+extraResources:
+  - from: ../../THIRD_PARTY_NOTICES.txt
+    to: THIRD_PARTY_NOTICES.txt
+npmRebuild: false
+win:
+  icon: build/icon.png
+  executableName: codex-proxy
+  target: nsis
+nsis:
+  artifactName: codex-proxy-${version}-setup.${ext}
