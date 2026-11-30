@@ -1,22 +1,20 @@
 # `@codex-proxy/contracts`
 
-[Codex Proxy](https://github.com/bingwu-devkit/codex-proxy) 的共享契约包，提供代理状态、客户端规则、伪装档案、Codex 配置接管、日志查询、应用设置以及 Electron IPC 通道的 Zod Schema 与 TypeScript 类型定义。
+[Codex Proxy](https://github.com/bingwu-devkit/codex-proxy) 桌面端的共享契约包。Electron 主进程、preload 和渲染进程用它共享 IPC 通道名和数据结构。Zod Schema 用于运行时校验，TypeScript 类型用于编译时检查。
 
-## 安装
-
-```bash
-pnpm add @codex-proxy/contracts zod
-```
+依赖 Codex Proxy 数据格式的外部工具和脚本也可以复用这些定义，无需启动桌面端。
 
 ## 子路径导出
 
-- `@codex-proxy/contracts/proxy`
-- `@codex-proxy/contracts/profiles`
-- `@codex-proxy/contracts/rules`
-- `@codex-proxy/contracts/codex-config`
-- `@codex-proxy/contracts/logs`
-- `@codex-proxy/contracts/settings`
-- `@codex-proxy/contracts/ipc`
+| 导入路径                              | 内容                                                           |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `@codex-proxy/contracts/proxy`        | 代理运行状态、请求统计和连通性检查                             |
+| `@codex-proxy/contracts/profiles`     | 请求头伪装档案、手动覆盖和生效预览                             |
+| `@codex-proxy/contracts/rules`        | 客户端匹配规则、发现记录和规则测试                             |
+| `@codex-proxy/contracts/codex-config` | Codex 配置接管状态、冲突和备份快照                             |
+| `@codex-proxy/contracts/logs`         | 请求日志摘要与详情、查询和导出结果                             |
+| `@codex-proxy/contracts/settings`     | 桌面端设置及其更新参数                                         |
+| `@codex-proxy/contracts/ipc`          | IPC 请求和事件通道，以及 `window.desktop` 的 `DesktopApi` 类型 |
 
 ## 许可证
 
