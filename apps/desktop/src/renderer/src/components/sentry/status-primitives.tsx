@@ -1,10 +1,5 @@
 import type { ReactNode } from 'react';
-import {
-  IconAlertTriangle,
-  IconCheck,
-  IconCircleX,
-  IconInfoCircle
-} from '@tabler/icons-react';
+import { IconAlertTriangle, IconCheck, IconCircleX, IconInfoCircle } from '@tabler/icons-react';
 import type { CodexConfigState } from '@codex-proxy/contracts/codex-config';
 import type { LogAction } from '@codex-proxy/contracts/logs';
 import { cn } from '@/lib/utils';
@@ -30,7 +25,9 @@ export function StatusDot({
   };
 
   return (
-    <span className={cn('relative inline-flex size-2 shrink-0 items-center justify-center', className)}>
+    <span
+      className={cn('relative inline-flex size-2 shrink-0 items-center justify-center', className)}
+    >
       {pulse && (
         <span
           className={cn(

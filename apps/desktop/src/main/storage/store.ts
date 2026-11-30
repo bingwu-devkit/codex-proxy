@@ -5,12 +5,12 @@ import type {
   ImpersonationProfileLearned,
   ImpersonationProfileSave
 } from '@codex-proxy/contracts/profiles';
-import type {
-  ClientRule,
-  ClientRuleSave,
-  DiscoveredClient
-} from '@codex-proxy/contracts/rules';
-import { appSettingsSchema, type AppSettings, type AppSettingsUpdate } from '@codex-proxy/contracts/settings';
+import type { ClientRule, ClientRuleSave, DiscoveredClient } from '@codex-proxy/contracts/rules';
+import {
+  appSettingsSchema,
+  type AppSettings,
+  type AppSettingsUpdate
+} from '@codex-proxy/contracts/settings';
 import { ensureDir, readJsonFileSync, writeJsonFileSync } from '../utils/atomic-fs';
 
 export const BUILTIN_PROFILE_CODEX_APP_ID = 'builtin-codex-desktop';
@@ -35,7 +35,8 @@ export function createBuiltInProfiles(now = new Date().toISOString()): Impersona
       id: BUILTIN_PROFILE_CODEX_APP_ID,
       name: 'Codex App',
       builtIn: true,
-      description: '官方 Codex Desktop 桌面客户端伪装档案，支持从真实 Codex App 流量自动学习特征头。',
+      description:
+        '官方 Codex Desktop 桌面客户端伪装档案，支持从真实 Codex App 流量自动学习特征头。',
       defaultOriginator: DEFAULT_CODEX_APP_ORIGINATOR,
       defaultVersion: DEFAULT_CODEX_APP_VERSION,
       defaultClientVersion: DEFAULT_CODEX_APP_CLIENT_VERSION,
@@ -49,7 +50,8 @@ export function createBuiltInProfiles(now = new Date().toISOString()): Impersona
       id: BUILTIN_PROFILE_CODEX_CLI_ID,
       name: 'Codex CLI',
       builtIn: true,
-      description: '官方 Codex CLI（codex-tui / codex_cli_rs）伪装档案，支持从本机终端 CLI 流量自动学习特征头。',
+      description:
+        '官方 Codex CLI（codex-tui / codex_cli_rs）伪装档案，支持从本机终端 CLI 流量自动学习特征头。',
       defaultOriginator: DEFAULT_CODEX_CLI_ORIGINATOR,
       defaultVersion: DEFAULT_CODEX_CLI_VERSION,
       defaultClientVersion: DEFAULT_CODEX_CLI_CLIENT_VERSION,
@@ -64,8 +66,7 @@ export function createBuiltInProfiles(now = new Date().toISOString()): Impersona
 
 const LEGACY_JETBRAINS_ORIGINATOR_REGEX =
   '^(?:air-plugin(?:[:._-][a-z0-9._-]+)*|jetbrains(?:[:._-][a-z0-9._-]+)*)$';
-const SAFE_JETBRAINS_ORIGINATOR_REGEX =
-  '^(?:air-plugin|jetbrains)(?:[:._-][a-z0-9:._-]+)?$';
+const SAFE_JETBRAINS_ORIGINATOR_REGEX = '^(?:air-plugin|jetbrains)(?:[:._-][a-z0-9:._-]+)?$';
 
 export function createBuiltInRuleById(
   id: string,
@@ -442,9 +443,7 @@ export class AppStore {
 
     const normalizedModel = input.modelOverride?.trim() ? input.modelOverride.trim() : null;
     const targetProfileId =
-      input.action === 'rewrite'
-        ? input.targetProfileId || BUILTIN_PROFILE_CODEX_DESKTOP_ID
-        : null;
+      input.action === 'rewrite' ? input.targetProfileId || BUILTIN_PROFILE_CODEX_DESKTOP_ID : null;
     const captureProfile = input.action === 'passthrough' ? Boolean(input.captureProfile) : false;
     const captureProfileId = captureProfile
       ? input.captureProfileId || BUILTIN_PROFILE_CODEX_DESKTOP_ID

@@ -19,6 +19,10 @@
       "dependsOn": ["^typecheck"],
       "outputs": ["src/renderer/src/routeTree.gen.ts"]
     },
+    "@codex-proxy/contracts#build": {
+      "dependsOn": ["typecheck"],
+      "outputs": ["dist/**"]
+    },
     "build": {
       "dependsOn": ["^build", "typecheck"],
       "inputs": ["$TURBO_DEFAULT$", ".env*", "src/renderer/.env*"],

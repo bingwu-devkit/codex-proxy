@@ -1,21 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import {
-  IconArrowRight,
-  IconPlayerPlay,
-  IconPlayerStop
-} from '@tabler/icons-react';
+import { IconArrowRight, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { SentryBadge, StatusDot } from '@/components/sentry/status-primitives';
 import { ThemeModeToggle } from '@/components/themes/theme-mode-toggle';
 import { APP_NAV_ITEMS } from '@/config/nav-config';
-import {
-  desktopQueryKeys,
-  useCodexConfigStatus,
-  useProxyStatus
-} from '@/lib/desktop-queries';
+import { desktopQueryKeys, useCodexConfigStatus, useProxyStatus } from '@/lib/desktop-queries';
 import { SidebarToggle } from './sidebar-toggle';
 
 function formatHostPreview(rawUrl: string): string {
@@ -85,11 +77,11 @@ export default function Header() {
               title={`转发目标（来自 config.toml · ${proxy.targetProvider ?? ''}）：${proxy.targetBaseUrl}`}
             >
               <IconArrowRight className='size-3 text-info' />
-              <span className='max-w-44 truncate font-mono-tabular text-[11px] font-medium text-foreground'>
+              <span className='font-mono-tabular max-w-44 truncate text-[11px] font-medium text-foreground'>
                 {formatHostPreview(proxy.targetBaseUrl)}
               </span>
               {proxy.targetProvider && (
-                <span className='hidden rounded bg-secondary px-1 py-0.25 font-mono-tabular text-[10px] text-muted-foreground md:inline'>
+                <span className='font-mono-tabular hidden rounded bg-secondary px-1 py-0.25 text-[10px] text-muted-foreground md:inline'>
                   {proxy.targetProvider}
                 </span>
               )}
@@ -113,7 +105,7 @@ export default function Header() {
             }
             pulse={Boolean(proxy?.running)}
           />
-          <span className='hidden font-mono-tabular text-xs text-foreground md:inline'>
+          <span className='font-mono-tabular hidden text-xs text-foreground md:inline'>
             {proxy ? `${proxy.host}:${proxy.port}` : '127.0.0.1:8787'}
           </span>
           <Button

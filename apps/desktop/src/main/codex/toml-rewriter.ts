@@ -36,7 +36,10 @@ export function inspectCodexTomlContent(content: string): ParsedCodexConfig {
       : {};
 
   const providers: CodexProviderOverview[] = Object.entries(providersMap).map(([name, val]) => {
-    const table = val && typeof val === 'object' && !Array.isArray(val) ? (val as Record<string, unknown>) : null;
+    const table =
+      val && typeof val === 'object' && !Array.isArray(val)
+        ? (val as Record<string, unknown>)
+        : null;
     const rawBaseUrl = table?.base_url;
     const baseUrl = typeof rawBaseUrl === 'string' && rawBaseUrl.trim() ? rawBaseUrl.trim() : null;
     return {
@@ -234,9 +237,7 @@ export function replaceProviderBaseUrlLossless(
     const section = parseSectionHeader(line);
     if (section) {
       inTargetSection =
-        section.length === 2 &&
-        section[0] === 'model_providers' &&
-        section[1] === providerName;
+        section.length === 2 && section[0] === 'model_providers' && section[1] === providerName;
       continue;
     }
 

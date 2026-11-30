@@ -10,10 +10,7 @@ import type {
   RuleTestInput,
   RuleTestResult
 } from '@codex-proxy/contracts/rules';
-import {
-  BUILTIN_RULE_CODEX_APP_ID,
-  BUILTIN_RULE_CODEX_CLI_ID
-} from '../storage/store';
+import { BUILTIN_RULE_CODEX_APP_ID, BUILTIN_RULE_CODEX_CLI_ID } from '../storage/store';
 import { computeHeaderDiff, headerValueToString } from '../utils/redact';
 import { isModelRewriteEndpoint } from '../utils/url-validation';
 
@@ -26,7 +23,9 @@ const NESTED_QUANTIFIER_RE =
   /\([^()]*[+*][^()]*\)(?:[+*]|\{[0-9,]+\})|\([^()]*\{[0-9,]+\}[^()]*\)(?:[+*]|\{[0-9,]+\})/;
 const BACKREFERENCE_RE = /\\[1-9]/;
 
-export function validateSafeRegex(pattern: string): { ok: true; regex: RegExp } | { ok: false; error: string } {
+export function validateSafeRegex(
+  pattern: string
+): { ok: true; regex: RegExp } | { ok: false; error: string } {
   if (!pattern || pattern.length > 256) {
     return { ok: false, error: '正则表达式长度需在 1–256 个字符之间' };
   }
@@ -47,7 +46,9 @@ export function validateSafeRegex(pattern: string): { ok: true; regex: RegExp } 
   }
 }
 
-export function validateRuleMatchers(matchers: RuleMatcher[]): { ok: true } | { ok: false; error: string } {
+export function validateRuleMatchers(
+  matchers: RuleMatcher[]
+): { ok: true } | { ok: false; error: string } {
   if (!matchers.length) {
     return { ok: false, error: '规则至少需要一条匹配条件' };
   }
@@ -114,16 +115,16 @@ export function computeProfileEffectivePreview(
 ): ProfileEffectivePreview {
   const hasOverride = Boolean(
     profile.overrides.originator ||
-      profile.overrides.userAgent ||
-      profile.overrides.version ||
-      profile.overrides.clientVersion ||
-      profile.overrides.openaiBeta
+    profile.overrides.userAgent ||
+    profile.overrides.version ||
+    profile.overrides.clientVersion ||
+    profile.overrides.openaiBeta
   );
   const hasLearned = Boolean(
     profile.learned.originator ||
-      profile.learned.userAgent ||
-      profile.learned.version ||
-      profile.learned.openaiBeta
+    profile.learned.userAgent ||
+    profile.learned.version ||
+    profile.learned.openaiBeta
   );
 
   const originator =

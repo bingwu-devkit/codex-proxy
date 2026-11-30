@@ -11,11 +11,7 @@ import {
   truncateBodyBuffer
 } from '../storage/log-store';
 import type { AppStore } from '../storage/store';
-import {
-  computeHeaderDiff,
-  headerValueToString,
-  normalizeAndRedactHeaders
-} from '../utils/redact';
+import { computeHeaderDiff, headerValueToString, normalizeAndRedactHeaders } from '../utils/redact';
 import {
   formatListenUrl,
   isModelRewriteEndpoint,
@@ -45,9 +41,7 @@ const HOP_BY_HOP_HEADERS = [
   'upgrade'
 ];
 
-function stripHopByHopHeaders(
-  rawHeaders: http.IncomingHttpHeaders
-): Record<string, string> {
+function stripHopByHopHeaders(rawHeaders: http.IncomingHttpHeaders): Record<string, string> {
   const result: Record<string, string> = {};
   const connectionHeader = headerValueToString(rawHeaders.connection);
   const dynamicHopByHop = new Set(
@@ -484,9 +478,9 @@ export class ProxyEngine {
 
     const needsModelRewrite = Boolean(
       matchedRule?.modelOverride &&
-        method === 'POST' &&
-        readableJson &&
-        isModelRewriteEndpoint(incomingUrl)
+      method === 'POST' &&
+      readableJson &&
+      isModelRewriteEndpoint(incomingUrl)
     );
     const shouldRecordBody = settings.recordBodyEnabled;
 
@@ -590,8 +584,7 @@ export class ProxyEngine {
           const ttfbMs = Date.now() - startMs;
           const statusCode = incoming.statusCode ?? 502;
           const rawReqId = headerValueToString(incoming.headers['x-request-id']).trim();
-          const upstreamRequestId =
-            rawReqId && /^[\w.-]{1,120}$/.test(rawReqId) ? rawReqId : null;
+          const upstreamRequestId = rawReqId && /^[\w.-]{1,120}$/.test(rawReqId) ? rawReqId : null;
           const respContentType = headerValueToString(incoming.headers['content-type']);
           const isSse = respContentType.toLowerCase().includes('text/event-stream');
           const responseHeadersForClient = stripHopByHopHeaders(incoming.headers);

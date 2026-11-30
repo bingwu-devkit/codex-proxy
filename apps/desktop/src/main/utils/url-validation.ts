@@ -14,7 +14,12 @@ export function normalizeBaseUrl(raw: string): string {
 }
 
 export function formatListenUrl(host: string, port: number): string {
-  const displayHost = host === '0.0.0.0' ? '127.0.0.1' : host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+  const displayHost =
+    host === '0.0.0.0'
+      ? '127.0.0.1'
+      : host.includes(':') && !host.startsWith('[')
+        ? `[${host}]`
+        : host;
   return `http://${displayHost}:${port}`;
 }
 
@@ -35,7 +40,10 @@ export function validateUpstreamUrl(
     return { ok: false, error: '上游地址格式不合法，请输入完整的 http(s):// URL' };
   }
 
-  if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))) {
+  if (
+    parsed.protocol !== 'https:' &&
+    !(parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname))
+  ) {
     return {
       ok: false,
       error: '上游地址必须使用 HTTPS，或仅在回环地址（localhost / 127.0.0.1 / [::1]）允许使用 HTTP'

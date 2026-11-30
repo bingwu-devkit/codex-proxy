@@ -9,11 +9,7 @@ export interface CodexProxyLogoProps extends SVGProps<SVGSVGElement> {
  * Codex Proxy brand mark — Option D (Refraction Dual-Track Emblem)
  * Aligned with Sentry S.C.R.A.P.S. geometry, Blurple (#7553FF), Chonk depth, and Live Green (#00F261).
  */
-export function CodexProxyLogo({
-  compact = false,
-  className,
-  ...props
-}: CodexProxyLogoProps) {
+export function CodexProxyLogo({ compact = false, className, ...props }: CodexProxyLogoProps) {
   return (
     <svg
       viewBox='0 0 64 64'

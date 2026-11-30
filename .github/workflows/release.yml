@@ -1,0 +1,168 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+  id-token: write
+
+jobs:
+  release:
+    name: Version Packages & Publish npm
+    runs-on: ubuntu-latest
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    outputs:
+      published: ${{ steps.changesets.outputs.published }}
+      desktop_version: ${{ steps.meta.outputs.desktop_version }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create Release PR or Publish npm packages
+        id: changesets
+        uses: changesets/action@v1
+        with:
+          version: pnpm run version-packages
+          publish: pnpm run release:ci
+          title: 'chore(release): 发布新版本'
+          commit: 'chore(release): 更新版本与变更日志'
+          createGithubReleases: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Read desktop version
+        id: meta
+        if: steps.changesets.outputs.published == 'true'
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./apps/desktop/package.json').version")
+          echo "desktop_version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+  release-desktop:
+    name: Build Windows Installer & Create GitHub Release
+    needs: release
+    if: needs.release.outputs.published == 'true'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Package Windows NSIS installer
+        run: pnpm run build:win
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ needs.release.outputs.desktop_version }}
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+
+          const version = process.env.RELEASE_VERSION;
+          const extract = (file) => {
+            if (!fs.existsSync(file)) return '';
+            const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+            const header = `## ${version}`;
+            const start = lines.findIndex((line) => line.trim() === header);
+            if (start === -1) return '';
+            let end = lines.length;
+            for (let i = start + 1; i < lines.length; i += 1) {
+              if (lines[i].startsWith('## ')) {
+                end = i;
+                break;
+              }
+            }
+            return lines.slice(start + 1, end).join('\n').trim();
+          };
+
+          const desktopNotes = extract('apps/desktop/CHANGELOG.md');
+          const contractsNotes = extract('packages/contracts/CHANGELOG.md');
+          const sections = [];
+          if (desktopNotes) {
+            sections.push(`## Codex Proxy Desktop\n\n${desktopNotes}`);
+          }
+          if (contractsNotes) {
+            sections.push(`## @codex-proxy/contracts\n\n${contractsNotes}`);
+          }
+          sections.push(
+            [
+              '## 安装说明',
+              '',
+              `- Windows (x64): 下载下方 \`codex-proxy-${version}-setup.exe\` 安装包运行。`,
+              `- npm 契约包: \`pnpm add @codex-proxy/contracts@${version}\``
+            ].join('\n')
+          );
+
+          fs.writeFileSync('release-notes.md', `${sections.join('\n\n')}\n`, 'utf8');
+          EOF
+
+      - name: Create GitHub Release and upload Windows installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ needs.release.outputs.desktop_version }}
+        run: |
+          $tag = "v$env:RELEASE_VERSION"
+          $installer = "apps/desktop/dist/codex-proxy-$env:RELEASE_VERSION-setup.exe"
+          $blockmap = "$installer.blockmap"
+
+          if (-not (Test-Path $installer)) {
+            throw "Installer not found: $installer"
+          }
+
+          $assets = @($installer)
+          if (Test-Path $blockmap) {
+            $assets += $blockmap
+          }
+
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --clobber
+          } else {
+            gh release create $tag @assets `
+              --target $env:GITHUB_SHA `
+              --title "Codex Proxy $tag" `
+              --notes-file release-notes.md
+          }

@@ -150,9 +150,7 @@ export class CodexConfigManager {
               ? raw.createdAt
               : new Date().toISOString(),
           reason:
-            typeof raw.reason === 'string' && raw.reason.trim()
-              ? raw.reason
-              : '接管前自动记录',
+            typeof raw.reason === 'string' && raw.reason.trim() ? raw.reason : '接管前自动记录',
           providerName,
           originalBaseUrl
         });
@@ -502,7 +500,8 @@ export class CodexConfigManager {
           actualBaseUrl: parsed.currentBaseUrl,
           expectedProvider: parsed.activeProvider,
           actualProvider: parsed.activeProvider,
-          reason: '当前 base_url 已指向本机代理地址，但本地没有对应的接管记录；可在设置页从 base_url 历史备份记录还原或手动修改'
+          reason:
+            '当前 base_url 已指向本机代理地址，但本地没有对应的接管记录；可在设置页从 base_url 历史备份记录还原或手动修改'
         }
       };
     }

@@ -3,6 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "description": "Codex Proxy desktop application",
+  "homepage": "https://github.com/bingwu-devkit/codex-proxy#readme",
+  "bugs": {
+    "url": "https://github.com/bingwu-devkit/codex-proxy/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bingwu-devkit/codex-proxy.git",
+    "directory": "apps/desktop"
+  },
   "main": "./out/main/index.js",
   "scripts": {
     "postinstall": "install-electron",

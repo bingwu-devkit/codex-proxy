@@ -139,7 +139,9 @@ export function useDesktopEventSync() {
         scheduleLogsRefresh(entry.id);
       }),
       window.desktop.events.onTrayMinimizedHint(() => {
-        toast.info('Codex Proxy 已最小化至系统托盘并在后台继续运行，右键托盘图标可快速控制或彻底退出。');
+        toast.info(
+          'Codex Proxy 已最小化至系统托盘并在后台继续运行，右键托盘图标可快速控制或彻底退出。'
+        );
       })
     ];
 

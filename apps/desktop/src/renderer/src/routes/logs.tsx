@@ -30,11 +30,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import {
-  ResizableHandle,
-  ResizablePanel,
-  ResizablePanelGroup
-} from '@/components/ui/resizable';
+import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import {
   Select,
   SelectContent,
@@ -151,7 +147,7 @@ function LogInspectorPane({
           <MethodBadge method={detail.method} />
           <StatusCodeBadge code={detail.statusCode} status={detail.status} />
           <span
-            className='truncate font-mono-tabular text-xs font-semibold text-foreground'
+            className='font-mono-tabular truncate text-xs font-semibold text-foreground'
             title={detail.path}
           >
             {detail.path}
@@ -229,7 +225,9 @@ function LogInspectorPane({
             <dl className='grid grid-cols-1 gap-2 rounded-md border border-border bg-background/70 p-3'>
               <div className='flex flex-col gap-0.5'>
                 <dt className='text-[11px] text-muted-foreground'>目标上游完整 URL</dt>
-                <dd className='break-all font-mono-tabular text-foreground'>{detail.upstreamUrl}</dd>
+                <dd className='font-mono-tabular break-all text-foreground'>
+                  {detail.upstreamUrl}
+                </dd>
               </div>
               <div className='grid grid-cols-2 gap-2 border-t border-border/60 pt-2'>
                 <div>
@@ -241,7 +239,7 @@ function LogInspectorPane({
                 </div>
                 <div className='min-w-0'>
                   <dt className='text-[11px] text-muted-foreground'>上游 request_id</dt>
-                  <dd className='mt-0.5 break-all font-mono-tabular text-foreground'>
+                  <dd className='font-mono-tabular mt-0.5 break-all text-foreground'>
                     {detail.requestId ?? '—'}
                   </dd>
                 </div>
@@ -249,19 +247,19 @@ function LogInspectorPane({
               <div className='grid grid-cols-3 gap-2 border-t border-border/60 pt-2'>
                 <div>
                   <dt className='text-[11px] text-muted-foreground'>请求时间</dt>
-                  <dd className='mt-0.5 font-mono-tabular text-foreground'>
+                  <dd className='font-mono-tabular mt-0.5 text-foreground'>
                     {formatMsTime(detail.timestamp)}
                   </dd>
                 </div>
                 <div>
                   <dt className='text-[11px] text-muted-foreground'>首包耗时 (TTFB)</dt>
-                  <dd className='mt-0.5 font-mono-tabular text-foreground'>
+                  <dd className='font-mono-tabular mt-0.5 text-foreground'>
                     {detail.ttfbMs !== null ? `${detail.ttfbMs} ms` : '—'}
                   </dd>
                 </div>
                 <div>
                   <dt className='text-[11px] text-muted-foreground'>总耗时</dt>
-                  <dd className='mt-0.5 font-mono-tabular text-foreground'>
+                  <dd className='font-mono-tabular mt-0.5 text-foreground'>
                     {detail.durationMs !== null ? `${detail.durationMs} ms` : '—'}
                   </dd>
                 </div>
@@ -270,15 +268,19 @@ function LogInspectorPane({
               {(detail.modelBefore || detail.modelAfter) && (
                 <div className='border-t border-border/60 pt-2'>
                   <dt className='text-[11px] text-muted-foreground'>模型字段</dt>
-                  <dd className='mt-0.5 font-mono-tabular text-foreground'>
-                    {detail.modelBefore && detail.modelAfter && detail.modelBefore !== detail.modelAfter ? (
+                  <dd className='font-mono-tabular mt-0.5 text-foreground'>
+                    {detail.modelBefore &&
+                    detail.modelAfter &&
+                    detail.modelBefore !== detail.modelAfter ? (
                       <span className='inline-flex items-center gap-1.5'>
-                        <span className='text-muted-foreground line-through'>{detail.modelBefore}</span>
+                        <span className='text-muted-foreground line-through'>
+                          {detail.modelBefore}
+                        </span>
                         <span>→</span>
                         <SentryBadge tone='promotion'>{detail.modelAfter}</SentryBadge>
                       </span>
                     ) : (
-                      detail.modelAfter ?? detail.modelBefore
+                      (detail.modelAfter ?? detail.modelBefore)
                     )}
                   </dd>
                 </div>
@@ -286,13 +288,13 @@ function LogInspectorPane({
 
               <div className='border-t border-border/60 pt-2'>
                 <dt className='text-[11px] text-muted-foreground'>原始 originator</dt>
-                <dd className='mt-0.5 font-mono-tabular text-foreground'>
+                <dd className='font-mono-tabular mt-0.5 text-foreground'>
                   {detail.originator || '（空）'}
                 </dd>
               </div>
               <div className='border-t border-border/60 pt-2'>
                 <dt className='text-[11px] text-muted-foreground'>原始 User-Agent</dt>
-                <dd className='mt-0.5 break-all font-mono-tabular text-foreground'>
+                <dd className='font-mono-tabular mt-0.5 break-all text-foreground'>
                   {detail.userAgent || '（空）'}
                 </dd>
               </div>
@@ -301,7 +303,7 @@ function LogInspectorPane({
             {detail.errorMessage && (
               <div className='rounded-md border border-destructive/40 bg-[var(--scraps-alert-danger-bg)] p-3 text-danger-content'>
                 <div className='font-semibold'>错误信息</div>
-                <div className='mt-1 font-mono-tabular text-[11px]'>{detail.errorMessage}</div>
+                <div className='font-mono-tabular mt-1 text-[11px]'>{detail.errorMessage}</div>
               </div>
             )}
           </div>
@@ -338,15 +340,21 @@ function LogInspectorPane({
                   此请求未发生请求头修改，点击「全部」可查看所有脱敏后的请求头。
                 </div>
               ) : (
-                <div className='divide-y divide-border/70 rounded-md border border-border bg-background/70 font-mono-tabular text-[11px]'>
+                <div className='font-mono-tabular divide-y divide-border/70 rounded-md border border-border bg-background/70 text-[11px]'>
                   {visibleDiff.map((row) => (
                     <div key={row.name} className='space-y-1 px-3 py-2'>
                       <div className='flex items-center justify-between gap-2'>
                         <span className='font-semibold text-foreground'>{row.name}</span>
-                        {row.status === 'modified' && <SentryBadge tone='accent'>Modified</SentryBadge>}
+                        {row.status === 'modified' && (
+                          <SentryBadge tone='accent'>Modified</SentryBadge>
+                        )}
                         {row.status === 'added' && <SentryBadge tone='success'>Added</SentryBadge>}
-                        {row.status === 'removed' && <SentryBadge tone='danger'>Removed</SentryBadge>}
-                        {row.status === 'unchanged' && <SentryBadge tone='neutral'>Unchanged</SentryBadge>}
+                        {row.status === 'removed' && (
+                          <SentryBadge tone='danger'>Removed</SentryBadge>
+                        )}
+                        {row.status === 'unchanged' && (
+                          <SentryBadge tone='neutral'>Unchanged</SentryBadge>
+                        )}
                       </div>
                       {row.status === 'modified' && (
                         <div className='space-y-0.5 pl-1 break-all'>
@@ -385,7 +393,7 @@ function LogInspectorPane({
                   无响应头记录
                 </div>
               ) : (
-                <div className='divide-y divide-border/60 rounded-md border border-border bg-background/70 font-mono-tabular text-[11px]'>
+                <div className='font-mono-tabular divide-y divide-border/60 rounded-md border border-border bg-background/70 text-[11px]'>
                   {Object.entries(detail.responseHeaders).map(([k, v]) => (
                     <div key={k} className='flex gap-2 px-3 py-1.5'>
                       <span className='w-40 shrink-0 font-semibold text-foreground'>{k}</span>
@@ -402,9 +410,12 @@ function LogInspectorPane({
         <TabsContent value='body' className='flex-1 overflow-y-auto p-3.5 text-xs'>
           {!detail.bodyRecorded ? (
             <div className='flex flex-col items-center justify-center rounded-md border border-dashed border-border bg-background/60 p-8 text-center'>
-              <p className='font-semibold text-foreground'>当前为轻量模式（未记录请求/响应 Body）</p>
+              <p className='font-semibold text-foreground'>
+                当前为轻量模式（未记录请求/响应 Body）
+              </p>
               <p className='mt-1 max-w-sm text-[11px] text-muted-foreground'>
-                为节省内存与磁盘空间，默认不记录请求体与响应体。排查模型参数或 SSE 错误载荷时可按需开启调试录包模式（单条超过 256 KB 自动截断）。
+                为节省内存与磁盘空间，默认不记录请求体与响应体。排查模型参数或 SSE
+                错误载荷时可按需开启调试录包模式（单条超过 256 KB 自动截断）。
               </p>
               <Button size='sm' className='mt-4' onClick={onEnableBodyRecording}>
                 立即开启「记录 Body」调试模式
@@ -415,9 +426,11 @@ function LogInspectorPane({
               <div className='space-y-1.5'>
                 <div className='flex items-center gap-2'>
                   <span className='font-semibold text-foreground'>请求 Body</span>
-                  {detail.requestBodyTruncated && <SentryBadge tone='warning'>已截断 (256 KB)</SentryBadge>}
+                  {detail.requestBodyTruncated && (
+                    <SentryBadge tone='warning'>已截断 (256 KB)</SentryBadge>
+                  )}
                 </div>
-                <pre className='max-h-64 overflow-auto rounded-md border border-border bg-background/80 p-3 font-mono-tabular text-[11px] leading-relaxed text-foreground'>
+                <pre className='font-mono-tabular max-h-64 overflow-auto rounded-md border border-border bg-background/80 p-3 text-[11px] leading-relaxed text-foreground'>
                   {detail.requestBody ? tryPrettyJson(detail.requestBody) : '（空请求体）'}
                 </pre>
               </div>
@@ -443,14 +456,14 @@ function LogInspectorPane({
                   </div>
 
                   {detail.sseSummary.errorPayload && (
-                    <pre className='overflow-auto rounded-md border border-destructive/40 bg-[var(--scraps-alert-danger-bg)] p-3 font-mono-tabular text-[11px] text-danger-content'>
+                    <pre className='font-mono-tabular overflow-auto rounded-md border border-destructive/40 bg-[var(--scraps-alert-danger-bg)] p-3 text-[11px] text-danger-content'>
                       {detail.sseSummary.errorPayload}
                     </pre>
                   )}
 
                   <div className='space-y-1'>
                     <span className='text-[11px] text-muted-foreground'>流首部片段</span>
-                    <pre className='max-h-48 overflow-auto rounded-md border border-border bg-background/80 p-2.5 font-mono-tabular text-[11px]'>
+                    <pre className='font-mono-tabular max-h-48 overflow-auto rounded-md border border-border bg-background/80 p-2.5 text-[11px]'>
                       {detail.sseSummary.headText || '（空）'}
                     </pre>
                   </div>
@@ -458,7 +471,7 @@ function LogInspectorPane({
                   {detail.sseSummary.tailText && (
                     <div className='space-y-1'>
                       <span className='text-[11px] text-muted-foreground'>流尾部片段</span>
-                      <pre className='max-h-48 overflow-auto rounded-md border border-border bg-background/80 p-2.5 font-mono-tabular text-[11px]'>
+                      <pre className='font-mono-tabular max-h-48 overflow-auto rounded-md border border-border bg-background/80 p-2.5 text-[11px]'>
                         {detail.sseSummary.tailText}
                       </pre>
                     </div>
@@ -472,7 +485,7 @@ function LogInspectorPane({
                       <SentryBadge tone='warning'>已截断 (256 KB)</SentryBadge>
                     )}
                   </div>
-                  <pre className='max-h-72 overflow-auto rounded-md border border-border bg-background/80 p-3 font-mono-tabular text-[11px] leading-relaxed text-foreground'>
+                  <pre className='font-mono-tabular max-h-72 overflow-auto rounded-md border border-border bg-background/80 p-3 text-[11px] leading-relaxed text-foreground'>
                     {detail.responseBody ? tryPrettyJson(detail.responseBody) : '（空响应体）'}
                   </pre>
                 </div>
@@ -598,7 +611,7 @@ function LogsPage() {
                   ? '全部客户端'
                   : ruleId === '__unknown__'
                     ? '仅未知客户端'
-                    : rules.find((r) => r.id === ruleId)?.name ?? '规则筛选'}
+                    : (rules.find((r) => r.id === ruleId)?.name ?? '规则筛选')}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -697,7 +710,11 @@ function LogsPage() {
             variant={paused ? 'default' : 'outline'}
             onClick={() => setPaused((p) => !p)}
           >
-            {paused ? <IconPlayerPlay className='size-3' /> : <IconPlayerPause className='size-3' />}
+            {paused ? (
+              <IconPlayerPlay className='size-3' />
+            ) : (
+              <IconPlayerPause className='size-3' />
+            )}
             {paused ? '恢复实时' : '暂停刷新'}
           </Button>
 
@@ -731,7 +748,10 @@ function LogsPage() {
               {/* Band 1 (h-9 = 36px): aligned with right inspector header */}
               <div className='flex h-9 shrink-0 items-center justify-between border-b border-border bg-secondary/40 px-3 text-[11px] text-muted-foreground'>
                 <span className='truncate'>
-                  共匹配 <strong className='font-mono-tabular text-foreground'>{logsData?.total ?? 0}</strong>{' '}
+                  共匹配{' '}
+                  <strong className='font-mono-tabular text-foreground'>
+                    {logsData?.total ?? 0}
+                  </strong>{' '}
                   条记录（键盘 ↑ / ↓ 切换，Esc 收起详情）
                 </span>
                 {paused && <SentryBadge tone='warning'>已暂停自动刷新</SentryBadge>}
@@ -741,7 +761,8 @@ function LogsPage() {
                 <div className='flex flex-1 flex-col items-center justify-center p-10 text-center'>
                   <p className='text-sm font-medium text-foreground'>暂无匹配的请求日志</p>
                   <p className='mt-1 text-xs text-muted-foreground'>
-                    代理转发的每条 HTTP / SSE 请求都会实时记录于此，所有认证头均自动脱敏为 [REDACTED]。
+                    代理转发的每条 HTTP / SSE 请求都会实时记录于此，所有认证头均自动脱敏为
+                    [REDACTED]。
                   </p>
                 </div>
               ) : (
@@ -782,14 +803,14 @@ function LogsPage() {
                                 : 'hover:bg-accent/50'
                             }`}
                           >
-                            <td className='border-b border-border/70 px-3 py-2 font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
+                            <td className='font-mono-tabular border-b border-border/70 px-3 py-2 text-[11px] whitespace-nowrap text-muted-foreground'>
                               {formatMsTime(row.timestamp)}
                             </td>
                             <td className='max-w-[260px] border-b border-border/70 px-3 py-2'>
                               <div className='flex items-center gap-1.5'>
                                 <MethodBadge method={row.method} />
                                 <span
-                                  className='truncate font-mono-tabular text-foreground'
+                                  className='font-mono-tabular truncate text-foreground'
                                   title={row.path}
                                 >
                                   {row.path}
@@ -802,7 +823,10 @@ function LogsPage() {
                               </div>
                             </td>
                             <td className='max-w-[200px] border-b border-border/70 px-3 py-2'>
-                              <span className='block truncate text-foreground' title={row.clientLabel}>
+                              <span
+                                className='block truncate text-foreground'
+                                title={row.clientLabel}
+                              >
                                 {row.clientLabel}
                               </span>
                             </td>
@@ -812,13 +836,13 @@ function LogsPage() {
                             <td className='border-b border-border/70 px-3 py-2 whitespace-nowrap'>
                               <StatusCodeBadge code={row.statusCode} status={row.status} />
                             </td>
-                            <td className='border-b border-border/70 px-3 py-2 text-right font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
+                            <td className='font-mono-tabular border-b border-border/70 px-3 py-2 text-right text-[11px] whitespace-nowrap text-muted-foreground'>
                               {row.ttfbMs !== null ? `${row.ttfbMs}ms` : '—'} /{' '}
                               <span className='text-foreground'>
                                 {row.durationMs !== null ? `${row.durationMs}ms` : '—'}
                               </span>
                             </td>
-                            <td className='hidden max-w-[140px] truncate border-b border-border/70 px-3 py-2 font-mono-tabular text-[11px] text-muted-foreground xl:table-cell'>
+                            <td className='font-mono-tabular hidden max-w-[140px] truncate border-b border-border/70 px-3 py-2 text-[11px] text-muted-foreground xl:table-cell'>
                               {row.requestId ?? '—'}
                             </td>
                           </tr>
@@ -867,10 +891,7 @@ function LogsPage() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant='destructive'
-              onClick={() => clearLogsMutation.mutate()}
-            >
+            <AlertDialogAction variant='destructive' onClick={() => clearLogsMutation.mutate()}>
               确认清空
             </AlertDialogAction>
           </AlertDialogFooter>
