@@ -1,5 +1,11 @@
 # @codex-proxy/desktop
 
+## 2.0.1
+
+### Patch Changes
+
+- [`9ff47bc`](https://github.com/bingwu-devkit/codex-proxy/commit/9ff47bc56b9979d1d17d0bdc753333aee4dec58d) Thanks [@BINGWU2003](https://github.com/BINGWU2003)! - 优化侧边栏左下角更新提示与顶栏分隔线对齐：无新版本时隐藏左下角更新卡片，仅在发现新版本、下载中、已就绪或下载失败时以语义化高亮展示，并为折叠态补齐内置 Tooltip；修复顶栏侧边栏折叠按钮右侧分隔线垂直偏上未对齐的问题。
+
 ## 2.0.0
 
 ### Major Changes
