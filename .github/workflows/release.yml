@@ -45,15 +45,13 @@ jobs:
 
       - name: Create Release PR or Publish npm packages
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@v2.1.2
         with:
-          version: pnpm run version-packages
-          publish: pnpm run release:ci
-          title: 'chore(release): 发布新版本'
-          commit: 'chore(release): 更新版本与变更日志'
-          createGithubReleases: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          version-script: pnpm run version-packages
+          publish-script: pnpm run release:ci
+          pr-title: 'chore(release): 发布新版本'
+          commit-message: 'chore(release): 更新版本与变更日志'
+          create-github-releases: false
 
       - name: Read desktop version
         id: meta
