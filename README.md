@@ -24,4 +24,4 @@ pnpm build
 pnpm start
 ```
 
-在 Windows 上运行 `pnpm build:win` 可生成 x64 NSIS 安装包，输出到 `apps/desktop/dist/`。上游模板的 MIT 版权和许可声明保存在 `THIRD_PARTY_NOTICES.txt`，并随应用分发。
+在 Windows 上运行 `pnpm build:win` 可生成 x64 NSIS 安装包，输出到 `apps/desktop/dist/`。
