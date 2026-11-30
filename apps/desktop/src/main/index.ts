@@ -1,7 +1,8 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, shell } from 'electron';
+import { app, BrowserWindow, dialog, nativeImage, shell } from 'electron';
 import { ipcEvents } from '@codex-proxy/contracts/ipc';
+import { renderBrandIconPng } from './brand-icon';
 import { CodexConfigManager } from './codex/config-manager';
 import { registerIpcHandlers } from './ipc';
 import { resolveElectronSystemProxy } from './network/system-proxy';
@@ -159,6 +160,8 @@ if (!gotSingleInstanceLock) {
       return candidate.href === rendererUrl.href;
     }
 
+    const windowIcon = nativeImage.createFromBuffer(renderBrandIconPng(128));
+
     const window = new BrowserWindow({
       width: 1360,
       height: 860,
@@ -166,6 +169,7 @@ if (!gotSingleInstanceLock) {
       minHeight: 680,
       show: false,
       title: 'Codex Proxy',
+      icon: windowIcon,
       autoHideMenuBar: true,
       backgroundColor: '#2E2936',
       webPreferences: {

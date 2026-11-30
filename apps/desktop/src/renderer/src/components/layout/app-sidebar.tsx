@@ -1,5 +1,5 @@
 import { Link, useLocation } from '@tanstack/react-router';
-import { IconRadar2 } from '@tabler/icons-react';
+import { CodexProxyLogo } from '@/components/brand/codex-proxy-logo';
 import {
   Sidebar,
   SidebarContent,
@@ -55,13 +55,11 @@ export default function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               size='lg'
-              className='h-9 hover:bg-sidebar-accent/60'
+              className='h-9 hover:bg-sidebar-accent/60 group-data-[collapsible=icon]:justify-center'
               render={<Link to='/overview' aria-label='Codex Proxy 控制台' />}
             >
-              <div className='sentry-chonk-primary flex aspect-square size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground'>
-                <IconRadar2 className='size-4' />
-              </div>
-              <div className='grid flex-1 text-left leading-tight'>
+              <CodexProxyLogo compact className='size-7! shrink-0' />
+              <div className='grid flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden'>
                 <span className='truncate text-[13px] font-semibold tracking-tight text-foreground'>
                   Codex Proxy
                 </span>
