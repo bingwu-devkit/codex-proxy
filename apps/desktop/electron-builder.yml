@@ -14,7 +14,6 @@ win:
   icon: build/icon.png
   executableName: codex-proxy
   target: nsis
-  verifyUpdateCodeSignature: false
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

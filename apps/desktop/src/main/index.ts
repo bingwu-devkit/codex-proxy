@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, BrowserWindow, dialog, nativeImage, shell } from 'electron';
+import { app, autoUpdater, BrowserWindow, dialog, nativeImage, shell } from 'electron';
 import { ipcEvents } from '@codex-proxy/contracts/ipc';
 import { getAppInfo } from './app-info';
 import { renderBrandIconPng } from './brand-icon';
@@ -47,6 +47,7 @@ if (!gotSingleInstanceLock) {
   let proxyEngine: ProxyEngine;
   let trayManager: TrayManager;
   let updater: AppUpdaterService;
+  let isQuittingForUpdate = false;
 
   const showMainWindow = () => {
     if (!mainWindow) return;
@@ -158,10 +159,10 @@ if (!gotSingleInstanceLock) {
 
   const cleanupBeforeExit = async () => {
     isQuitting = true;
-    updater?.dispose();
+    updater?.cancelStartupCheck();
     configManager?.stopWatching();
     try {
-      await proxyEngine?.stop();
+      await proxyEngine?.stop({ forceAfterMs: 2_000 });
     } catch {
       // ignore stop error during exit
     }
@@ -173,13 +174,6 @@ if (!gotSingleInstanceLock) {
     if (!canQuit) return;
     await cleanupBeforeExit();
     app.quit();
-  };
-
-  const prepareForInstallQuit = async (): Promise<boolean> => {
-    const canQuit = await resolveTakeoverBeforeQuit(true);
-    if (!canQuit) return false;
-    await cleanupBeforeExit();
-    return true;
   };
 
   const createWindow = (startHidden: boolean) => {
@@ -299,11 +293,18 @@ if (!gotSingleInstanceLock) {
     showMainWindow();
   });
 
+  autoUpdater.on('before-quit-for-update', () => {
+    isQuittingForUpdate = true;
+  });
+
   app.on('before-quit', (event) => {
-    if (!isQuitting) {
-      event.preventDefault();
-      void requestAppQuit();
+    if (isQuitting) return;
+    event.preventDefault();
+    if (isQuittingForUpdate) {
+      void cleanupBeforeExit().then(() => app.quit());
+      return;
     }
+    void requestAppQuit();
   });
 
   void app.whenReady().then(async () => {
@@ -348,7 +349,7 @@ if (!gotSingleInstanceLock) {
         sendEventToRenderer(ipcEvents.updaterStateChanged, state);
         syncTray();
       },
-      prepareForInstallQuit
+      prepareForInstallQuit: () => resolveTakeoverBeforeQuit(true)
     });
 
     configManager.startWatching();

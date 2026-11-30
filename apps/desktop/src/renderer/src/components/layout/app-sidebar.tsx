@@ -54,7 +54,8 @@ export default function AppSidebar() {
           ? 'success'
           : 'neutral';
 
-  const versionLabel = appInfo?.version ? `v${appInfo.version}` : 'v1.0.1';
+  const version = appInfo?.version ?? updateState?.currentVersion;
+  const versionLabel = version ? `v${version}` : '版本信息';
   const updateTooltip =
     updateState?.status === 'downloaded' && updateState.latestVersion
       ? `更新已就绪 v${updateState.latestVersion} · 点击前往重启安装`
@@ -62,7 +63,9 @@ export default function AppSidebar() {
         ? `发现新版本 v${updateState.latestVersion} · 点击查看并更新`
         : isDownloadingUpdate
           ? `正在下载更新（${Math.round(updateState.progress?.percent ?? 0)}%）`
-          : `当前版本 ${versionLabel} · 点击检查更新`;
+          : version
+            ? `当前版本 ${versionLabel} · 点击检查更新`
+            : '查看版本与更新';
 
   return (
     <Sidebar collapsible='icon' variant='sidebar' className='border-r border-sidebar-border'>
@@ -159,6 +162,7 @@ export default function AppSidebar() {
           to='/settings'
           hash='about-updates'
           title={updateTooltip}
+          aria-label={updateTooltip}
           className='flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/50 px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:border-primary/40 hover:bg-sidebar-accent/70 hover:text-foreground'
         >
           <div className='flex min-w-0 items-center gap-1.5'>

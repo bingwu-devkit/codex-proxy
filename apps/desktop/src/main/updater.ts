@@ -40,6 +40,7 @@ export class AppUpdaterService {
       autoUpdater.autoInstallOnAppQuit = false;
       autoUpdater.allowPrerelease = false;
       autoUpdater.allowDowngrade = false;
+      autoUpdater.disableWebInstaller = true;
       if (allowDevUpdater) {
         autoUpdater.forceDevUpdateConfig = true;
       }
@@ -76,13 +77,18 @@ export class AppUpdaterService {
     if (!this.supported) {
       return this.state;
     }
-    if (this.state.status === 'checking' || this.state.status === 'downloading') {
+    if (['checking', 'downloading', 'downloaded'].includes(this.state.status)) {
       return this.state;
     }
 
+    this.cancelStartupCheck();
     this.setState({
       ...this.state,
       status: 'checking',
+      latestVersion: null,
+      releaseDate: null,
+      releaseNotes: null,
+      releaseUrl: this.hooks.appInfo.releasesUrl,
       progress: null,
       errorMessage: null
     });
@@ -154,23 +160,16 @@ export class AppUpdaterService {
         this.installing = false;
         return false;
       }
+      this.setState({ ...this.state, errorMessage: null });
       autoUpdater.quitAndInstall(false, true);
-      return true;
+      return this.installing;
     } catch (error) {
       this.installing = false;
       this.setState({
         ...this.state,
-        status: 'error',
         errorMessage: formatUpdaterError(error)
       });
       return false;
-    }
-  }
-
-  dispose(): void {
-    this.cancelStartupCheck();
-    if (this.supported) {
-      autoUpdater.removeAllListeners();
     }
   }
 
@@ -247,6 +246,11 @@ export class AppUpdaterService {
     });
 
     autoUpdater.on('error', (error: Error) => {
+      if (this.installing) {
+        this.installing = false;
+        this.setState({ ...this.state, errorMessage: formatUpdaterError(error) });
+        return;
+      }
       this.setState({
         ...this.state,
         status: 'error',

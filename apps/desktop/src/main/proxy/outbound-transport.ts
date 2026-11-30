@@ -14,15 +14,33 @@ const CONNECTIVITY_PROBE_TIMEOUT_MS = 15_000;
 
 export type SystemProxyResolver = (targetUrl: string) => Promise<string | null>;
 
+function bypassesEnvProxy(target: URL): boolean {
+  const noProxy = process.env.NO_PROXY || process.env.no_proxy || '';
+  const hostname = target.hostname.toLowerCase();
+  const port = target.port || (target.protocol === 'https:' ? '443' : '80');
+
+  return noProxy
+    .toLowerCase()
+    .split(/[,\s]+/)
+    .some((entry) => {
+      if (entry === '*') return true;
+
+      const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(entry);
+      if (!match) return false;
+
+      const [, host, bypassPort] = match;
+      if (bypassPort && bypassPort !== port) return false;
+      const domain = host.replace(/^\*?\./, '');
+      return hostname === domain || (host !== domain && hostname.endsWith(`.${domain}`));
+    });
+}
+
 export function resolveEnvProxy(targetUrl: string): string | null {
-  let protocol = 'https:';
-  try {
-    protocol = new URL(targetUrl).protocol;
-  } catch {
-    return null;
-  }
+  const target = URL.parse(targetUrl);
+  if (!target || bypassesEnvProxy(target)) return null;
+
   const envVal =
-    protocol === 'https:'
+    target.protocol === 'https:'
       ? process.env.HTTPS_PROXY ||
         process.env.https_proxy ||
         process.env.HTTP_PROXY ||
@@ -39,7 +57,6 @@ export async function resolveEffectiveOutboundProxy(
   targetUrl: string,
   systemProxyResolver?: SystemProxyResolver
 ): Promise<URL | null> {
-  // Always follow system network: prefer Electron session.resolveProxy, fallback to env vars, else direct
   let resolvedRaw: string | null = null;
   if (systemProxyResolver) {
     try {
@@ -48,6 +65,7 @@ export async function resolveEffectiveOutboundProxy(
       resolvedRaw = null;
     }
   }
+  if (resolvedRaw === 'DIRECT') return null;
   if (!resolvedRaw) {
     resolvedRaw = resolveEnvProxy(targetUrl);
   }

@@ -262,7 +262,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
   const githubUrl = appInfo?.githubUrl ?? FALLBACK_GITHUB_URL;
   const issuesUrl = appInfo?.issuesUrl ?? `${FALLBACK_GITHUB_URL}/issues`;
   const releasesUrl = appInfo?.releasesUrl ?? `${FALLBACK_GITHUB_URL}/releases`;
-  const currentVersion = updateState?.currentVersion ?? appInfo?.version ?? '1.0.1';
+  const currentVersion = updateState?.currentVersion ?? appInfo?.version;
   const updateStatus = updateState?.status ?? 'idle';
   const targetReleaseUrl = updateState?.releaseUrl ?? releasesUrl;
   const isCheckingUpdates = updateStatus === 'checking' || checkUpdatesMutation.isPending;
@@ -801,9 +801,11 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               <div>
                 <div className='flex flex-wrap items-center gap-2'>
                   <h2 className='text-sm font-semibold text-foreground'>关于与版本更新</h2>
-                  <SentryBadge tone='neutral' className='font-mono-tabular'>
-                    v{currentVersion}
-                  </SentryBadge>
+                  {currentVersion && (
+                    <SentryBadge tone='neutral' className='font-mono-tabular'>
+                      v{currentVersion}
+                    </SentryBadge>
+                  )}
                   {updateStatus === 'available' && updateState?.latestVersion && (
                     <SentryBadge tone='promotion'>
                       发现新版本 v{updateState.latestVersion}
@@ -886,7 +888,9 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                                 ? '当前运行在开发模式，未启用应用内自动更新'
                                 : updateStatus === 'error'
                                   ? '更新检查或下载未能完成'
-                                  : `当前版本 v${currentVersion}`}
+                                  : currentVersion
+                                    ? `当前版本 v${currentVersion}`
+                                    : '正在读取当前版本'}
                   </div>
                   <div className='font-mono-tabular text-[11px] text-muted-foreground'>
                     {updateState?.lastCheckedAt
@@ -1024,7 +1028,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               )}
 
               {/* Error banner */}
-              {updateStatus === 'error' && updateState?.errorMessage && (
+              {updateState?.errorMessage && (
                 <SentryAlertBanner
                   tone='danger'
                   title='自动更新遇到问题'

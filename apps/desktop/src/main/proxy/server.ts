@@ -255,7 +255,7 @@ export class ProxyEngine {
     }
   }
 
-  async stop(): Promise<ProxyStatus> {
+  async stop({ forceAfterMs }: { forceAfterMs?: number } = {}): Promise<ProxyStatus> {
     if (!this.server) {
       this.state = this.hooks.getForwardTarget() ? 'stopped' : 'waiting_config';
       this.startedAt = null;
@@ -267,7 +267,14 @@ export class ProxyEngine {
     this.server = null;
 
     await new Promise<void>((resolve) => {
-      closingServer.close(() => resolve());
+      const forceCloseTimer =
+        forceAfterMs === undefined
+          ? undefined
+          : setTimeout(() => closingServer.closeAllConnections(), forceAfterMs);
+      closingServer.close(() => {
+        clearTimeout(forceCloseTimer);
+        resolve();
+      });
       closingServer.closeIdleConnections?.();
     });
 
