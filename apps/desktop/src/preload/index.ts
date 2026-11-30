@@ -35,7 +35,6 @@ const desktop: DesktopApi = {
   profiles: {
     list: () => ipcRenderer.invoke(ipcChannels.profiles.list),
     save: (input) => ipcRenderer.invoke(ipcChannels.profiles.save, input),
-    delete: (id) => ipcRenderer.invoke(ipcChannels.profiles.delete, id),
     resetLearned: (id) => ipcRenderer.invoke(ipcChannels.profiles.resetLearned, id)
   },
   upstreams: {

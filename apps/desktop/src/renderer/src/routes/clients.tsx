@@ -122,6 +122,7 @@ function SortableRuleRow({
   index,
   total,
   profileName,
+  captureProfileName,
   onToggle,
   onMove,
   onEdit,
@@ -132,6 +133,7 @@ function SortableRuleRow({
   index: number;
   total: number;
   profileName: string | null;
+  captureProfileName: string | null;
   onToggle: (enabled: boolean) => void;
   onMove: (delta: -1 | 1) => void;
   onEdit: () => void;
@@ -176,11 +178,12 @@ function SortableRuleRow({
           <span className='font-semibold text-foreground'>{rule.name}</span>
           {rule.builtIn && <SentryBadge tone='neutral'>内置预设</SentryBadge>}
           {rule.action === 'rewrite' && (
-            <SentryBadge tone='accent'>改写 → {profileName ?? 'Codex Desktop'}</SentryBadge>
+            <SentryBadge tone='accent'>改写 → {profileName ?? 'Codex App'}</SentryBadge>
           )}
           {rule.action === 'passthrough' && (
             <SentryBadge tone='success'>
-              原样透传{rule.captureProfile ? ' · 自动学习' : ''}
+              原样透传
+              {rule.captureProfile ? ` · 自动学习 → ${captureProfileName ?? 'Codex App'}` : ''}
             </SentryBadge>
           )}
           {rule.action === 'block' && <SentryBadge tone='danger'>拒绝 (403)</SentryBadge>}
@@ -250,13 +253,11 @@ function SortableRuleRow({
 function ProfileCard({
   profile,
   onSave,
-  onResetLearned,
-  onDelete
+  onResetLearned
 }: {
   profile: ImpersonationProfile;
   onSave: (input: ImpersonationProfileSave) => void;
   onResetLearned: () => void;
-  onDelete: () => void;
 }) {
   const [ovOriginator, setOvOriginator] = useState(profile.overrides.originator ?? '');
   const [ovUserAgent, setOvUserAgent] = useState(profile.overrides.userAgent ?? '');
@@ -267,11 +268,6 @@ function ProfileCard({
   const handleSaveOverrides = () => {
     onSave({
       id: profile.id,
-      name: profile.name,
-      description: profile.description,
-      defaultOriginator: profile.defaultOriginator,
-      defaultVersion: profile.defaultVersion,
-      defaultClientVersion: profile.defaultClientVersion,
       autoLearnEnabled: profile.autoLearnEnabled,
       overrides: {
         originator: ovOriginator.trim() || undefined,
@@ -291,7 +287,7 @@ function ProfileCard({
         <div className='flex items-center gap-2'>
           <IconSparkles className='size-4 text-primary' />
           <h3 className='text-sm font-semibold text-foreground'>{profile.name}</h3>
-          {profile.builtIn && <SentryBadge tone='accent'>内置核心档案</SentryBadge>}
+          <SentryBadge tone='accent'>内置核心档案</SentryBadge>
           {preview && (
             <SentryBadge
               tone={
@@ -311,32 +307,19 @@ function ProfileCard({
           )}
         </div>
 
-        <div className='flex items-center gap-3'>
-          <div className='flex items-center gap-2 text-xs'>
-            <span className='text-muted-foreground'>自动学习</span>
-            <Switch
-              size='sm'
-              checked={profile.autoLearnEnabled}
-              onCheckedChange={(checked) =>
-                onSave({
-                  id: profile.id,
-                  name: profile.name,
-                  description: profile.description,
-                  defaultOriginator: profile.defaultOriginator,
-                  defaultVersion: profile.defaultVersion,
-                  defaultClientVersion: profile.defaultClientVersion,
-                  autoLearnEnabled: checked,
-                  overrides: profile.overrides
-                })
-              }
-            />
-          </div>
-          {!profile.builtIn && (
-            <Button size='xs' variant='destructive-soft' onClick={onDelete}>
-              <IconTrash className='size-3' />
-              删除档案
-            </Button>
-          )}
+        <div className='flex items-center gap-2 text-xs'>
+          <span className='text-muted-foreground'>自动学习</span>
+          <Switch
+            size='sm'
+            checked={profile.autoLearnEnabled}
+            onCheckedChange={(checked) =>
+              onSave({
+                id: profile.id,
+                autoLearnEnabled: checked,
+                overrides: profile.overrides
+              })
+            }
+          />
         </div>
       </div>
 
@@ -533,14 +516,6 @@ function ClientsPage() {
   const [testModel, setTestModel] = useState('gpt-5-codex');
   const [testResult, setTestResult] = useState<RuleTestResult | null>(null);
 
-  // New Profile Modal
-  const [newProfileOpen, setNewProfileOpen] = useState(false);
-  const [newProfileName, setNewProfileName] = useState('');
-  const [newProfileOriginator, setNewProfileOriginator] = useState('');
-  const [newProfileVersion, setNewProfileVersion] = useState('0.171.0');
-  const [newProfileClientVer, setNewProfileClientVer] = useState('1.0.0');
-  const [deleteProfileTarget, setDeleteProfileTarget] = useState<ImpersonationProfile | null>(null);
-
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
 
   const defaultProfileId = profiles[0]?.id ?? 'builtin-codex-desktop';
@@ -582,7 +557,11 @@ function ClientsPage() {
     setRuleLogic(rule.matchLogic);
     setRuleMatchers(rule.matchers.map((m) => ({ ...m })));
     setRuleAction(rule.action);
-    setRuleTargetProfileId(rule.targetProfileId ?? defaultProfileId);
+    setRuleTargetProfileId(
+      rule.action === 'passthrough'
+        ? (rule.captureProfileId ?? defaultProfileId)
+        : (rule.targetProfileId ?? defaultProfileId)
+    );
     setRuleCaptureProfile(rule.captureProfile);
     setRuleModelOverride(rule.modelOverride ?? '');
     setRuleDialogOpen(true);
@@ -693,7 +672,6 @@ function ClientsPage() {
     mutationFn: (input: ImpersonationProfileSave) => window.desktop.profiles.save(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.profiles });
-      setNewProfileOpen(false);
       toast.success('伪装档案已保存');
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '保存档案失败')
@@ -704,19 +682,6 @@ function ClientsPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.profiles });
       toast.success('已清除该档案的自动学习缓存，回退至内置默认值');
-    }
-  });
-
-  const deleteProfileMutation = useMutation({
-    mutationFn: (id: string) => window.desktop.profiles.delete(id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.profiles });
-      setDeleteProfileTarget(null);
-      toast.success('已删除自定义档案');
-    },
-    onError: (err) => {
-      setDeleteProfileTarget(null);
-      toast.error(err instanceof Error ? err.message : '删除档案失败');
     }
   });
 
@@ -737,25 +702,6 @@ function ClientsPage() {
     const reordered = arrayMove(rules, index, nextIdx);
     queryClient.setQueryData(desktopQueryKeys.rules, reordered);
     reorderMutation.mutate(reordered.map((r) => r.id));
-  };
-
-  const applyProfileTemplate = (preset: 'codex_cli_rs' | 'codex_vscode' | 'blank') => {
-    if (preset === 'codex_cli_rs') {
-      setNewProfileName('Codex CLI (codex_cli_rs)');
-      setNewProfileOriginator('codex_cli_rs');
-      setNewProfileVersion('0.171.0');
-      setNewProfileClientVer('0.171.0');
-    } else if (preset === 'codex_vscode') {
-      setNewProfileName('Codex VSCode');
-      setNewProfileOriginator('codex_vscode');
-      setNewProfileVersion('0.171.0');
-      setNewProfileClientVer('0.171.0');
-    } else {
-      setNewProfileName('');
-      setNewProfileOriginator('');
-      setNewProfileVersion('0.171.0');
-      setNewProfileClientVer('1.0.0');
-    }
   };
 
   return (
@@ -811,16 +757,9 @@ function ClientsPage() {
                 </Button>
               </div>
             ) : (
-              <Button
-                size='sm'
-                onClick={() => {
-                  applyProfileTemplate('blank');
-                  setNewProfileOpen(true);
-                }}
-              >
-                <IconPlus className='size-3.5' />
-                新建自定义档案
-              </Button>
+              <span className='text-xs text-muted-foreground'>
+                内置 Codex App 与 Codex CLI 两套核心官方伪装档案，支持独立自动学习与手动覆盖
+              </span>
             )}
           </div>
 
@@ -852,6 +791,9 @@ function ClientsPage() {
                         total={rules.length}
                         profileName={
                           profiles.find((p) => p.id === rule.targetProfileId)?.name ?? null
+                        }
+                        captureProfileName={
+                          profiles.find((p) => p.id === rule.captureProfileId)?.name ?? null
                         }
                         onToggle={(enabled) => toggleRuleMutation.mutate({ rule, enabled })}
                         onMove={(delta) => handleMoveRule(index, delta)}
@@ -934,7 +876,7 @@ function ClientsPage() {
             </section>
           </TabsContent>
 
-          {/* Tab 2: Impersonation Profiles */}
+          {/* Tab 2: Impersonation Profiles (Codex App + Codex CLI) */}
           <TabsContent value='profiles' className='space-y-4'>
             {profiles.map((profile) => (
               <ProfileCard
@@ -942,7 +884,6 @@ function ClientsPage() {
                 profile={profile}
                 onSave={(input) => saveProfileMutation.mutate(input)}
                 onResetLearned={() => resetLearnedMutation.mutate(profile.id)}
-                onDelete={() => setDeleteProfileTarget(profile)}
               />
             ))}
           </TabsContent>
@@ -959,34 +900,59 @@ function ClientsPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className='space-y-4 py-1 text-xs'>
+          <div className='space-y-4 text-xs'>
+            {/* Row 1: Rule Name + Status (pixel-aligned h-8 controls) */}
             <div className='grid grid-cols-1 gap-3 sm:grid-cols-12'>
               <div className='space-y-1.5 sm:col-span-8'>
-                <Label className='text-xs'>规则名称</Label>
+                <Label htmlFor='rule-name-input' className='text-xs font-medium text-foreground'>
+                  规则名称
+                </Label>
                 <Input
+                  id='rule-name-input'
                   value={ruleName}
                   onChange={(e) => setRuleName(e.target.value)}
                   placeholder='例如：Cursor Codex / JetBrains IDE'
                   className='sentry-debossed h-8 text-xs'
                 />
               </div>
-              <div className='flex items-end justify-between rounded-md border border-border bg-card px-3 py-2 sm:col-span-4'>
-                <Label className='text-xs'>启用规则</Label>
-                <Switch checked={ruleEnabled} onCheckedChange={setRuleEnabled} size='sm' />
+              <div className='space-y-1.5 sm:col-span-4'>
+                <Label htmlFor='rule-enabled-switch' className='text-xs font-medium text-foreground'>
+                  规则状态
+                </Label>
+                <div className='flex h-8 items-center justify-between rounded-md border border-input bg-card px-2.5'>
+                  <span
+                    className={`text-xs font-medium ${
+                      ruleEnabled ? 'text-foreground' : 'text-muted-foreground'
+                    }`}
+                  >
+                    {ruleEnabled ? '已启用' : '已禁用'}
+                  </span>
+                  <Switch
+                    id='rule-enabled-switch'
+                    checked={ruleEnabled}
+                    onCheckedChange={setRuleEnabled}
+                    size='sm'
+                  />
+                </div>
               </div>
             </div>
 
-            {/* Matchers */}
-            <div className='space-y-2 rounded-md border border-border bg-card p-3'>
-              <div className='flex items-center justify-between'>
+            {/* Row 2: Sentry Alert Rule Builder style IF Matchers Panel */}
+            <div className='overflow-hidden rounded-md border border-border bg-card'>
+              <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/45 px-3 py-2'>
                 <div className='flex items-center gap-2'>
-                  <span className='font-semibold text-foreground'>匹配条件</span>
+                  <SentryBadge tone='accent' className='font-mono-tabular px-1.5 text-[10px] font-semibold'>
+                    IF
+                  </SentryBadge>
+                  <span className='text-xs font-semibold text-foreground'>匹配条件</span>
                   <Select
                     value={ruleLogic}
                     onValueChange={(v) => v && setRuleLogic(v as RuleMatchLogic)}
                   >
-                    <SelectTrigger size='sm' className='h-6 w-28 text-[11px]'>
-                      <SelectValue>{ruleLogic === 'any' ? '满足任一条件' : '满足全部条件'}</SelectValue>
+                    <SelectTrigger size='sm' className='h-7 w-28 bg-background text-xs'>
+                      <SelectValue>
+                        {ruleLogic === 'any' ? '满足任一条件' : '满足全部条件'}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value='any' className='text-xs'>
@@ -1008,9 +974,16 @@ function ClientsPage() {
                 </Button>
               </div>
 
-              <div className='space-y-2'>
+              <div className='space-y-2 p-3'>
+                <div className='flex items-center gap-2 text-[11px] font-medium text-muted-foreground'>
+                  <span className='w-36 shrink-0'>Header 字段</span>
+                  <span className='w-28 shrink-0'>运算符</span>
+                  <span className='min-w-0 flex-1'>匹配内容 / 正则表达式</span>
+                  <span className='w-8 shrink-0' />
+                </div>
+
                 {ruleMatchers.map((m, idx) => (
-                  <div key={m.id} className='grid grid-cols-12 items-center gap-2'>
+                  <div key={m.id} className='flex items-center gap-2'>
                     <Input
                       value={m.field}
                       onChange={(e) =>
@@ -1018,10 +991,10 @@ function ClientsPage() {
                           prev.map((item, i) => (i === idx ? { ...item, field: e.target.value } : item))
                         )
                       }
-                      placeholder='originator / user-agent'
-                      className='sentry-debossed col-span-3 h-7 font-mono-tabular text-[11px]'
+                      placeholder='originator'
+                      className='sentry-debossed h-8 w-36 shrink-0 font-mono-tabular text-xs'
                     />
-                    <div className='col-span-3'>
+                    <div className='w-28 shrink-0'>
                       <Select
                         value={m.operator}
                         onValueChange={(v) =>
@@ -1033,7 +1006,7 @@ function ClientsPage() {
                           )
                         }
                       >
-                        <SelectTrigger size='sm' className='h-7 w-full text-[11px]'>
+                        <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
                           <SelectValue>{OPERATOR_LABELS[m.operator]}</SelectValue>
                         </SelectTrigger>
                         <SelectContent>
@@ -1052,14 +1025,15 @@ function ClientsPage() {
                           prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
                         )
                       }
-                      placeholder='匹配内容或正则'
-                      className='sentry-debossed col-span-5 h-7 font-mono-tabular text-[11px]'
+                      placeholder='输入关键词或正则'
+                      className='sentry-debossed h-8 min-w-0 flex-1 font-mono-tabular text-xs'
                     />
                     <Button
-                      size='icon-xs'
+                      size='icon'
                       variant='ghost'
-                      className='col-span-1'
+                      className='shrink-0 text-muted-foreground hover:text-danger-content'
                       disabled={ruleMatchers.length <= 1}
+                      aria-label='删除条件'
                       onClick={() => setRuleMatchers((prev) => prev.filter((_, i) => i !== idx))}
                     >
                       <IconX className='size-3.5' />
@@ -1069,86 +1043,133 @@ function ClientsPage() {
               </div>
             </div>
 
-            {/* Action & Target Profile */}
-            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>执行动作</Label>
-                <Select
-                  value={ruleAction}
-                  onValueChange={(v) => v && setRuleAction(v as RuleAction)}
-                >
-                  <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
-                    <SelectValue>
-                      {ruleAction === 'rewrite'
-                        ? '改写伪装头（Rewrite）'
-                        : ruleAction === 'passthrough'
-                          ? '原样透传（Passthrough）'
-                          : '拒绝转发（Block 403）'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='rewrite' className='text-xs'>
-                      改写伪装头（Rewrite）
-                    </SelectItem>
-                    <SelectItem value='passthrough' className='text-xs'>
-                      原样透传（Passthrough）
-                    </SelectItem>
-                    <SelectItem value='block' className='text-xs'>
-                      拒绝转发（Block 403）
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
+            {/* Row 3: THEN Action & Target Profile */}
+            <div className='overflow-hidden rounded-md border border-border bg-card'>
+              <div className='flex items-center gap-2 border-b border-border bg-secondary/45 px-3 py-2'>
+                <SentryBadge tone='promotion' className='font-mono-tabular px-1.5 text-[10px] font-semibold'>
+                  THEN
+                </SentryBadge>
+                <span className='text-xs font-semibold text-foreground'>命中后执行动作</span>
               </div>
 
-              {ruleAction === 'rewrite' && (
-                <div className='space-y-1.5'>
-                  <Label className='text-xs'>目标伪装档案</Label>
-                  <Select
-                    value={ruleTargetProfileId || defaultProfileId}
-                    onValueChange={(v) => v && setRuleTargetProfileId(v)}
-                  >
-                    <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
-                      <SelectValue>
-                        {profiles.find((p) => p.id === (ruleTargetProfileId || defaultProfileId))
-                          ?.name ?? 'Codex Desktop'}
-                      </SelectValue>
-                    </SelectTrigger>
-                    <SelectContent>
-                      {profiles.map((p) => (
-                        <SelectItem key={p.id} value={p.id} className='text-xs'>
-                          {p.name}
+              <div className='space-y-3 p-3'>
+                <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
+                  <div className='space-y-1.5'>
+                    <Label className='text-xs font-medium text-foreground'>执行动作</Label>
+                    <Select
+                      value={ruleAction}
+                      onValueChange={(v) => v && setRuleAction(v as RuleAction)}
+                    >
+                      <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
+                        <SelectValue>
+                          {ruleAction === 'rewrite'
+                            ? '改写伪装头（Rewrite）'
+                            : ruleAction === 'passthrough'
+                              ? '原样透传（Passthrough）'
+                              : '拒绝转发（Block 403）'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value='rewrite' className='text-xs'>
+                          改写伪装头（Rewrite）
                         </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-
-              {ruleAction === 'passthrough' && (
-                <div className='flex items-end'>
-                  <div className='flex w-full items-center justify-between rounded-md border border-border bg-card px-3 py-2'>
-                    <Label className='text-xs'>自动学习该客户端请求头</Label>
-                    <Switch
-                      size='sm'
-                      checked={ruleCaptureProfile}
-                      onCheckedChange={setRuleCaptureProfile}
-                    />
+                        <SelectItem value='passthrough' className='text-xs'>
+                          原样透传（Passthrough）
+                        </SelectItem>
+                        <SelectItem value='block' className='text-xs'>
+                          拒绝转发（Block 403）
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
-                </div>
-              )}
-            </div>
 
-            {ruleAction !== 'block' && (
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>独立模型覆盖（可选，留空不改写）</Label>
-                <Input
-                  value={ruleModelOverride}
-                  onChange={(e) => setRuleModelOverride(e.target.value)}
-                  placeholder='例如：gpt-5-codex（仅对非压缩 JSON POST /responses 与 /responses/compact 生效）'
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
-                />
+                  {ruleAction === 'rewrite' && (
+                    <div className='space-y-1.5'>
+                      <Label className='text-xs font-medium text-foreground'>目标伪装档案</Label>
+                      <Select
+                        value={ruleTargetProfileId || defaultProfileId}
+                        onValueChange={(v) => v && setRuleTargetProfileId(v)}
+                      >
+                        <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
+                          <SelectValue>
+                            {profiles.find((p) => p.id === (ruleTargetProfileId || defaultProfileId))
+                              ?.name ?? 'Codex Desktop'}
+                          </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                          {profiles.map((p) => (
+                            <SelectItem key={p.id} value={p.id} className='text-xs'>
+                              {p.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
+
+                  {ruleAction === 'passthrough' && (
+                    <div className='space-y-1.5'>
+                      <Label htmlFor='rule-capture-switch' className='text-xs font-medium text-foreground'>
+                        特征头自动学习
+                      </Label>
+                      <div className='flex h-8 items-center justify-between rounded-md border border-input bg-background/70 px-2.5'>
+                        <span className='text-xs text-muted-foreground'>
+                          捕获并更新伪装档案
+                        </span>
+                        <Switch
+                          id='rule-capture-switch'
+                          size='sm'
+                          checked={ruleCaptureProfile}
+                          onCheckedChange={setRuleCaptureProfile}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {ruleAction === 'passthrough' && ruleCaptureProfile && (
+                  <div className='space-y-1.5'>
+                    <Label className='text-xs font-medium text-foreground'>写入学习目标档案</Label>
+                    <Select
+                      value={ruleTargetProfileId || defaultProfileId}
+                      onValueChange={(v) => v && setRuleTargetProfileId(v)}
+                    >
+                      <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
+                        <SelectValue>
+                          {profiles.find((p) => p.id === (ruleTargetProfileId || defaultProfileId))
+                            ?.name ?? 'Codex App'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {profiles.map((p) => (
+                          <SelectItem key={p.id} value={p.id} className='text-xs'>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
+                {ruleAction !== 'block' && (
+                  <div className='space-y-1.5 border-t border-border/70 pt-3'>
+                    <Label htmlFor='rule-model-override' className='text-xs font-medium text-foreground'>
+                      独立模型覆盖（可选）
+                    </Label>
+                    <Input
+                      id='rule-model-override'
+                      value={ruleModelOverride}
+                      onChange={(e) => setRuleModelOverride(e.target.value)}
+                      placeholder='例如：gpt-5-codex（留空则透传原模型）'
+                      className='sentry-debossed h-8 font-mono-tabular text-xs'
+                    />
+                    <p className='text-[11px] text-muted-foreground'>
+                      仅对该规则命中的非压缩 JSON 请求（POST /responses 与 /responses/compact）替换 payload.model。
+                    </p>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
 
           <DialogFooter>
@@ -1283,89 +1304,6 @@ function ClientsPage() {
         </DialogContent>
       </Dialog>
 
-      {/* New Custom Profile Modal */}
-      <Dialog open={newProfileOpen} onOpenChange={setNewProfileOpen}>
-        <DialogContent className='sm:max-w-md'>
-          <DialogHeader>
-            <DialogTitle>新建自定义伪装档案</DialogTitle>
-            <DialogDescription>
-              可从常用官方客户端预设快速填充，或自定义一套独立的请求头伪装模板。
-            </DialogDescription>
-          </DialogHeader>
-          <div className='space-y-3 py-1 text-xs'>
-            <div className='flex flex-wrap items-center gap-1.5'>
-              <span className='text-[11px] text-muted-foreground'>快速模板：</span>
-              <Button size='xs' variant='outline' onClick={() => applyProfileTemplate('codex_cli_rs')}>
-                codex_cli_rs
-              </Button>
-              <Button size='xs' variant='outline' onClick={() => applyProfileTemplate('codex_vscode')}>
-                codex_vscode
-              </Button>
-              <Button size='xs' variant='ghost' onClick={() => applyProfileTemplate('blank')}>
-                清空
-              </Button>
-            </div>
-            <div className='space-y-1'>
-              <Label className='text-xs'>档案名称</Label>
-              <Input
-                value={newProfileName}
-                onChange={(e) => setNewProfileName(e.target.value)}
-                placeholder='例如：Codex CLI'
-                className='sentry-debossed h-8 text-xs'
-              />
-            </div>
-            <div className='space-y-1'>
-              <Label className='text-xs'>默认 originator</Label>
-              <Input
-                value={newProfileOriginator}
-                onChange={(e) => setNewProfileOriginator(e.target.value)}
-                placeholder='例如：codex_cli_rs'
-                className='sentry-debossed h-8 font-mono-tabular text-xs'
-              />
-            </div>
-            <div className='grid grid-cols-2 gap-2.5'>
-              <div className='space-y-1'>
-                <Label className='text-xs'>默认 version</Label>
-                <Input
-                  value={newProfileVersion}
-                  onChange={(e) => setNewProfileVersion(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
-                />
-              </div>
-              <div className='space-y-1'>
-                <Label className='text-xs'>默认 clientVersion</Label>
-                <Input
-                  value={newProfileClientVer}
-                  onChange={(e) => setNewProfileClientVer(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant='outline' size='sm' onClick={() => setNewProfileOpen(false)}>
-              取消
-            </Button>
-            <Button
-              size='sm'
-              disabled={!newProfileName.trim() || !newProfileOriginator.trim()}
-              onClick={() =>
-                saveProfileMutation.mutate({
-                  name: newProfileName.trim(),
-                  defaultOriginator: newProfileOriginator.trim(),
-                  defaultVersion: newProfileVersion.trim() || '0.171.0',
-                  defaultClientVersion: newProfileClientVer.trim() || '1.0.0',
-                  autoLearnEnabled: true,
-                  overrides: {}
-                })
-              }
-            >
-              创建档案
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Delete Rule Confirm */}
       <AlertDialog
         open={Boolean(deleteRuleTarget)}
@@ -1383,32 +1321,6 @@ function ClientsPage() {
             <AlertDialogAction
               variant='destructive'
               onClick={() => deleteRuleTarget && deleteRuleMutation.mutate(deleteRuleTarget.id)}
-            >
-              确认删除
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      {/* Delete Profile Confirm */}
-      <AlertDialog
-        open={Boolean(deleteProfileTarget)}
-        onOpenChange={(o) => !o && setDeleteProfileTarget(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>确认删除伪装档案？</AlertDialogTitle>
-            <AlertDialogDescription>
-              将删除档案「{deleteProfileTarget?.name}」。若仍有规则引用该档案，系统将提示先解除绑定。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              variant='destructive'
-              onClick={() =>
-                deleteProfileTarget && deleteProfileMutation.mutate(deleteProfileTarget.id)
-              }
             >
               确认删除
             </AlertDialogAction>

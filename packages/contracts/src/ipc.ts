@@ -53,7 +53,6 @@ export const ipcChannels = {
   profiles: {
     list: 'profiles:list',
     save: 'profiles:save',
-    delete: 'profiles:delete',
     resetLearned: 'profiles:resetLearned'
   },
   upstreams: {
@@ -133,7 +132,6 @@ export interface DesktopApi {
   profiles: {
     list: () => Promise<ImpersonationProfile[]>;
     save: (input: ImpersonationProfileSave) => Promise<ImpersonationProfile>;
-    delete: (id: string) => Promise<void>;
     resetLearned: (id: string) => Promise<ImpersonationProfile>;
   };
   upstreams: {

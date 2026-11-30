@@ -1,4 +1,3 @@
-import { useMemo } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import {
@@ -96,11 +95,6 @@ function OverviewPage() {
   const { data: profiles = [] } = useProfiles();
   const { data: discovered = [] } = useDiscoveredClients();
   const { data: recentLogs } = useLogsQuery({ limit: 8, offset: 0 });
-
-  const defaultProfile = useMemo(
-    () => profiles.find((p) => p.builtIn) ?? profiles[0] ?? null,
-    [profiles]
-  );
 
   const toggleProxyMutation = useMutation({
     mutationFn: () => (proxy?.running ? window.desktop.proxy.stop() : window.desktop.proxy.start()),
@@ -668,7 +662,7 @@ function OverviewPage() {
             </div>
           </div>
 
-          {/* Card 3: Impersonation Profile Status */}
+          {/* Card 3: Dual Core Impersonation Profiles Status (Codex App + Codex CLI) */}
           <div className='flex flex-col justify-between rounded-lg border border-border bg-card p-4'>
             <div className='space-y-3'>
               <div className='flex items-center justify-between gap-2'>
@@ -676,47 +670,46 @@ function OverviewPage() {
                   <IconSparkles className='size-4 text-promotion-strong' />
                   <h2 className='text-sm font-semibold text-foreground'>伪装档案学习状态</h2>
                 </div>
-                {defaultProfile?.effectivePreview && (
-                  <SentryBadge
-                    tone={
-                      defaultProfile.effectivePreview.source === 'override'
-                        ? 'promotion'
-                        : defaultProfile.effectivePreview.source === 'learned'
-                          ? 'success'
-                          : 'accent'
-                    }
-                  >
-                    {defaultProfile.effectivePreview.source === 'override'
-                      ? '手动覆盖'
-                      : defaultProfile.effectivePreview.source === 'learned'
-                        ? '已自动捕获'
-                        : '内置默认'}
-                  </SentryBadge>
-                )}
+                <SentryBadge tone='neutral'>{profiles.length} 个核心档案</SentryBadge>
               </div>
 
-              <div className='space-y-1.5 rounded-md border border-border bg-background/70 p-2.5 text-xs'>
-                <div className='flex items-center justify-between gap-2'>
-                  <span className='text-[11px] text-muted-foreground'>目标 originator</span>
-                  <span className='font-mono-tabular font-medium text-foreground'>
-                    {defaultProfile?.effectivePreview?.originator ?? 'Codex Desktop'}
-                  </span>
-                </div>
-                <div className='flex items-center justify-between gap-2'>
-                  <span className='text-[11px] text-muted-foreground'>生效版本号</span>
-                  <span className='font-mono-tabular text-[11px] text-foreground'>
-                    {defaultProfile?.effectivePreview?.version ?? '—'}
-                  </span>
-                </div>
-                <div className='flex items-center justify-between gap-2'>
-                  <span className='text-[11px] text-muted-foreground'>最近捕获时间</span>
-                  <span className='font-mono-tabular text-[11px] text-muted-foreground'>
-                    {formatDateTime(defaultProfile?.effectivePreview?.capturedAt ?? null)}
-                  </span>
-                </div>
+              <div className='divide-y divide-border/70 rounded-md border border-border bg-background/70 text-xs'>
+                {profiles.map((profile) => {
+                  const preview = profile.effectivePreview;
+                  const sourceTone =
+                    preview?.source === 'override'
+                      ? 'promotion'
+                      : preview?.source === 'learned'
+                        ? 'success'
+                        : 'accent';
+                  const sourceLabel =
+                    preview?.source === 'override'
+                      ? '手动覆盖'
+                      : preview?.source === 'learned'
+                        ? '已自动捕获'
+                        : '内置默认';
+                  return (
+                    <div key={profile.id} className='space-y-1 p-2.5'>
+                      <div className='flex items-center justify-between gap-2'>
+                        <span className='font-semibold text-foreground'>{profile.name}</span>
+                        <SentryBadge tone={sourceTone}>{sourceLabel}</SentryBadge>
+                      </div>
+                      <div className='flex items-center justify-between gap-2 text-[11px]'>
+                        <span className='truncate font-mono-tabular text-foreground'>
+                          {preview?.originator ?? profile.defaultOriginator} · v
+                          {preview?.version ?? profile.defaultVersion}
+                        </span>
+                        <span className='shrink-0 font-mono-tabular text-[10px] text-muted-foreground'>
+                          {formatDateTime(preview?.capturedAt ?? null)}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
+
               <p className='text-[11px] text-muted-foreground'>
-                在官方 Codex App 中发送任意消息经过代理，即可自动学习最新官方请求头特征。
+                在 Codex App 或终端 Codex CLI 中发送一条消息经过代理，即可自动学习对应客户端最新请求头。
               </p>
             </div>
 

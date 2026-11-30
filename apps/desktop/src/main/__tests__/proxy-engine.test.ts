@@ -6,7 +6,11 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { ProxyEngine } from '../proxy/server.ts';
 import { LogStore } from '../storage/log-store.ts';
-import { AppStore, BUILTIN_RULE_JETBRAINS_ID } from '../storage/store.ts';
+import {
+  AppStore,
+  BUILTIN_PROFILE_CODEX_CLI_ID,
+  BUILTIN_RULE_JETBRAINS_ID
+} from '../storage/store.ts';
 
 async function httpRequest(options: {
   port: number;
@@ -150,6 +154,39 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
       assert.equal(forwardedJb.headers.version, '0.199.0');
       assert.equal(forwardedJb.headers['openai-beta'], 'codex-responses=v2');
       assert.equal(JSON.parse(forwardedJb.body).model, 'gpt-5-codex-override');
+
+      // 2b. Real Codex CLI (codex-tui) request -> passthrough + auto-learn into Codex CLI profile,
+      // then switch JetBrains rule target to Codex CLI and verify rewrite uses learned CLI headers
+      const cliResp = await httpRequest({
+        port: proxyPort,
+        path: '/v1/models',
+        headers: {
+          originator: 'codex-tui',
+          'user-agent': 'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
+        }
+      });
+      assert.equal(cliResp.statusCode, 200);
+      assert.equal(store.getProfileById(BUILTIN_PROFILE_CODEX_CLI_ID)?.learned.originator, 'codex-tui');
+
+      store.saveRule({
+        ...store.listRules().find((r) => r.id === BUILTIN_RULE_JETBRAINS_ID)!,
+        targetProfileId: BUILTIN_PROFILE_CODEX_CLI_ID
+      });
+      const jbAsCliResp = await httpRequest({
+        port: proxyPort,
+        path: '/v1/models',
+        headers: {
+          originator: 'air-plugin:pycharm',
+          'user-agent': 'air-plugin:pycharm/0.172.0 (Windows 10.0.26300; x86_64)'
+        }
+      });
+      assert.equal(jbAsCliResp.statusCode, 200);
+      const forwardedJbCli = capturedUpstreamRequests[3];
+      assert.equal(forwardedJbCli.headers.originator, 'codex-tui');
+      assert.equal(
+        forwardedJbCli.headers['user-agent'],
+        'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
+      );
 
       // 3. Unknown client -> discovered, blocked when strict mode enabled
       const unknownPass = await httpRequest({

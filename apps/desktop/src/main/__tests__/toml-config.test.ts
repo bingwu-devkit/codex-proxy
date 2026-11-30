@@ -117,12 +117,19 @@ describe('CodexConfigManager takeover state machine', () => {
       assert.equal(takenOver.originalBaseUrl, 'https://upstream.example.com/v1');
       assert.equal(manager.listBackups().length, 1);
 
-      // Sync new port
+      // Unrelated edits by Codex CLI/App (e.g. changing model or adding [projects.*]) MUST stay TakenOver
+      // and be preserved on restore without triggering false ExternalModified conflicts
+      const codexRuntimeUpdated = `${fs.readFileSync(configPath, 'utf8')}\r\n[projects."D:\\\\demo"]\r\ntrust_level = "trusted"\r\n`;
+      fs.writeFileSync(configPath, codexRuntimeUpdated, 'utf8');
+      assert.equal(manager.inspect().state, 'TakenOver');
+
+      // Sync new port preserves Codex's newly added [projects.*] section
       store.updateSettings({ port: 9898 });
       const synced = manager.syncLocalPort();
       assert.equal(synced.state, 'TakenOver');
       assert.equal(synced.currentBaseUrl, 'http://127.0.0.1:9898');
       assert.equal(synced.originalBaseUrl, 'https://upstream.example.com/v1');
+      assert.ok(fs.readFileSync(configPath, 'utf8').includes('trust_level = "trusted"'));
 
       // External edit -> ExternalModified, blocks silent restore
       const externalToml = fs

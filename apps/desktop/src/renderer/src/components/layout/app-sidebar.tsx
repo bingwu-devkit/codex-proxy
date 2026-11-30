@@ -48,7 +48,9 @@ export default function AppSidebar() {
 
   return (
     <Sidebar collapsible='icon' variant='sidebar' className='border-r border-sidebar-border'>
-      <SidebarHeader className={`border-b border-sidebar-border/80 py-2.5 ${railPadding}`}>
+      <SidebarHeader
+        className={`h-12 shrink-0 justify-center border-b border-border px-2 py-0 ${railPadding}`}
+      >
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton

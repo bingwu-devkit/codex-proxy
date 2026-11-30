@@ -155,10 +155,6 @@ export function registerIpcHandlers(
     services.broadcastProfiles();
     return { ...saved, effectivePreview: computeProfileEffectivePreview(saved) };
   });
-  handle(ipcChannels.profiles.delete, profileIdSchema, (id) => {
-    store.deleteProfile(id);
-    services.broadcastProfiles();
-  });
   handle(ipcChannels.profiles.resetLearned, profileIdSchema, (id) => {
     const updated = store.resetProfileLearned(id);
     services.broadcastProfiles();

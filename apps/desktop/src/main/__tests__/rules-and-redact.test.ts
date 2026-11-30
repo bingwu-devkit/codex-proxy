@@ -22,7 +22,7 @@ describe('Rules engine, regex safety, and profile rewriting', () => {
     assert.equal(validateSafeRegex('^(?:air-plugin|jetbrains)').ok, true);
   });
 
-  it('matches JetBrains IDE and Codex App presets including empty-originator fallback', () => {
+  it('matches JetBrains IDE, Codex App, and Codex CLI presets including empty-originator fallback', () => {
     const rules = createBuiltInRules();
 
     const jbHit = matchClientRule(
@@ -42,10 +42,47 @@ describe('Rules engine, regex safety, and profile rewriting', () => {
       rules
     );
     assert.equal(codexHit?.name, 'Codex App');
+
+    const cliTuiHit = matchClientRule(
+      {
+        originator: 'codex-tui',
+        'user-agent': 'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
+      },
+      rules
+    );
+    assert.equal(cliTuiHit?.name, 'Codex CLI');
+
+    const cliRsFallback = matchClientRule(
+      {
+        originator: '',
+        'user-agent': 'codex_cli_rs/0.170.0 (Linux; x86_64)'
+      },
+      rules
+    );
+    assert.equal(cliRsFallback?.name, 'Codex CLI');
   });
 
-  it('applies profile headers with override > learned > default priority', () => {
-    const [profile] = createBuiltInProfiles();
+  it('ships exactly two built-in core profiles (Codex App & Codex CLI) with override > learned > default priority', () => {
+    const profiles = createBuiltInProfiles();
+    assert.equal(profiles.length, 2);
+    assert.equal(profiles[0].name, 'Codex App');
+    assert.equal(profiles[1].name, 'Codex CLI');
+    assert.equal(profiles[1].defaultOriginator, 'codex-tui');
+
+    const [profile, cliProfile] = profiles;
+    const rewrittenCliDefault = applyProfileHeaders(
+      {
+        originator: 'air-plugin:pycharm',
+        'user-agent': 'air-plugin:pycharm/0.172.0 (Windows 10.0.26300; x86_64) unknown (air-plugin:pycharm; 263.7307)'
+      },
+      cliProfile
+    );
+    assert.equal(rewrittenCliDefault.originator, 'codex-tui');
+    assert.equal(
+      rewrittenCliDefault['user-agent'],
+      'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) unknown (codex-tui; 0.170.0)'
+    );
+
     profile.learned = {
       originator: 'Codex Desktop',
       version: '0.180.0',

@@ -14,24 +14,46 @@ import { appSettingsSchema, type AppSettings, type AppSettingsUpdate } from '@co
 import type { Upstream, UpstreamLastCheck, UpstreamSave } from '@codex-proxy/contracts/upstreams';
 import { ensureDir, readJsonFileSync, writeJsonFileSync } from '../utils/atomic-fs';
 
-export const BUILTIN_PROFILE_CODEX_DESKTOP_ID = 'builtin-codex-desktop';
+export const BUILTIN_PROFILE_CODEX_APP_ID = 'builtin-codex-desktop';
+export const BUILTIN_PROFILE_CODEX_DESKTOP_ID = BUILTIN_PROFILE_CODEX_APP_ID;
+export const BUILTIN_PROFILE_CODEX_CLI_ID = 'builtin-codex-cli';
+
 export const BUILTIN_RULE_JETBRAINS_ID = 'builtin-jetbrains-ide';
 export const BUILTIN_RULE_CODEX_APP_ID = 'builtin-codex-app';
+export const BUILTIN_RULE_CODEX_CLI_ID = 'builtin-codex-cli';
 
 export const DEFAULT_CODEX_APP_ORIGINATOR = 'Codex Desktop';
 export const DEFAULT_CODEX_APP_VERSION = '0.171.0-alpha.13.2';
 export const DEFAULT_CODEX_APP_CLIENT_VERSION = '26.1120.50957';
 
+export const DEFAULT_CODEX_CLI_ORIGINATOR = 'codex-tui';
+export const DEFAULT_CODEX_CLI_VERSION = '0.172.0';
+export const DEFAULT_CODEX_CLI_CLIENT_VERSION = '0.170.0';
+
 export function createBuiltInProfiles(now = new Date().toISOString()): ImpersonationProfile[] {
   return [
     {
-      id: BUILTIN_PROFILE_CODEX_DESKTOP_ID,
-      name: 'Codex Desktop',
+      id: BUILTIN_PROFILE_CODEX_APP_ID,
+      name: 'Codex App',
       builtIn: true,
       description: '官方 Codex Desktop 桌面客户端伪装档案，支持从真实 Codex App 流量自动学习特征头。',
       defaultOriginator: DEFAULT_CODEX_APP_ORIGINATOR,
       defaultVersion: DEFAULT_CODEX_APP_VERSION,
       defaultClientVersion: DEFAULT_CODEX_APP_CLIENT_VERSION,
+      autoLearnEnabled: true,
+      learned: {},
+      overrides: {},
+      createdAt: now,
+      updatedAt: now
+    },
+    {
+      id: BUILTIN_PROFILE_CODEX_CLI_ID,
+      name: 'Codex CLI',
+      builtIn: true,
+      description: '官方 Codex CLI（codex-tui / codex_cli_rs）伪装档案，支持从本机终端 CLI 流量自动学习特征头。',
+      defaultOriginator: DEFAULT_CODEX_CLI_ORIGINATOR,
+      defaultVersion: DEFAULT_CODEX_CLI_VERSION,
+      defaultClientVersion: DEFAULT_CODEX_CLI_CLIENT_VERSION,
       autoLearnEnabled: true,
       learned: {},
       overrides: {},
@@ -68,7 +90,7 @@ export function createBuiltInRuleById(
         }
       ],
       action: 'rewrite',
-      targetProfileId: BUILTIN_PROFILE_CODEX_DESKTOP_ID,
+      targetProfileId: BUILTIN_PROFILE_CODEX_APP_ID,
       captureProfile: false,
       captureProfileId: null,
       modelOverride: null,
@@ -96,7 +118,33 @@ export function createBuiltInRuleById(
       action: 'passthrough',
       targetProfileId: null,
       captureProfile: true,
-      captureProfileId: BUILTIN_PROFILE_CODEX_DESKTOP_ID,
+      captureProfileId: BUILTIN_PROFILE_CODEX_APP_ID,
+      modelOverride: null,
+      createdAt: now,
+      updatedAt: now
+    };
+  }
+
+  if (id === BUILTIN_RULE_CODEX_CLI_ID) {
+    return {
+      id: BUILTIN_RULE_CODEX_CLI_ID,
+      name: 'Codex CLI',
+      builtIn: true,
+      enabled: true,
+      priority: 2,
+      matchLogic: 'any',
+      matchers: [
+        {
+          id: 'codex-cli-originator',
+          field: 'originator',
+          operator: 'regex',
+          value: '^(?:codex-tui|codex_cli_rs|codex_cli|codex_exec)$'
+        }
+      ],
+      action: 'passthrough',
+      targetProfileId: null,
+      captureProfile: true,
+      captureProfileId: BUILTIN_PROFILE_CODEX_CLI_ID,
       modelOverride: null,
       createdAt: now,
       updatedAt: now
@@ -109,7 +157,8 @@ export function createBuiltInRuleById(
 export function createBuiltInRules(now = new Date().toISOString()): ClientRule[] {
   return [
     createBuiltInRuleById(BUILTIN_RULE_JETBRAINS_ID, now)!,
-    createBuiltInRuleById(BUILTIN_RULE_CODEX_APP_ID, now)!
+    createBuiltInRuleById(BUILTIN_RULE_CODEX_APP_ID, now)!,
+    createBuiltInRuleById(BUILTIN_RULE_CODEX_CLI_ID, now)!
   ];
 }
 
@@ -156,20 +205,39 @@ export class AppStore {
   }
 
   private loadProfiles(): ImpersonationProfile[] {
+    const defaults = createBuiltInProfiles();
     const raw = readJsonFileSync<ImpersonationProfile[]>(this.profilesFile);
     if (!Array.isArray(raw) || raw.length === 0) {
-      const defaults = createBuiltInProfiles();
       writeJsonFileSync(this.profilesFile, defaults);
       return defaults;
     }
 
-    const hasBuiltIn = raw.some((p) => p.id === BUILTIN_PROFILE_CODEX_DESKTOP_ID);
-    if (!hasBuiltIn) {
-      const merged = [...createBuiltInProfiles(), ...raw];
-      writeJsonFileSync(this.profilesFile, merged);
-      return merged;
+    const rawById = new Map(raw.map((p) => [p.id, p]));
+    let migrated = raw.length !== defaults.length;
+
+    const normalized = defaults.map((def) => {
+      const existing = rawById.get(def.id);
+      if (!existing) {
+        migrated = true;
+        return def;
+      }
+      if (existing.name !== def.name || existing.description !== def.description) {
+        migrated = true;
+      }
+      return {
+        ...def,
+        autoLearnEnabled: existing.autoLearnEnabled,
+        learned: existing.learned ?? {},
+        overrides: existing.overrides ?? {},
+        createdAt: existing.createdAt ?? def.createdAt,
+        updatedAt: existing.updatedAt ?? def.updatedAt
+      };
+    });
+
+    if (migrated) {
+      writeJsonFileSync(this.profilesFile, normalized);
     }
-    return raw;
+    return normalized;
   }
 
   private loadRulesState(): RulesFilePayload {
@@ -183,12 +251,33 @@ export class AppStore {
       return payload;
     }
 
-    const rules = [...raw.rules];
+    const validProfileIds = new Set([BUILTIN_PROFILE_CODEX_APP_ID, BUILTIN_PROFILE_CODEX_CLI_ID]);
+    let changed = false;
+    const rules = raw.rules.map((r) => {
+      const next = { ...r };
+      if (next.targetProfileId && !validProfileIds.has(next.targetProfileId)) {
+        next.targetProfileId = BUILTIN_PROFILE_CODEX_APP_ID;
+        changed = true;
+      }
+      if (next.captureProfileId && !validProfileIds.has(next.captureProfileId)) {
+        next.captureProfileId = BUILTIN_PROFILE_CODEX_APP_ID;
+        changed = true;
+      }
+      return next;
+    });
+
     const now = new Date().toISOString();
-    for (const builtInId of [BUILTIN_RULE_JETBRAINS_ID, BUILTIN_RULE_CODEX_APP_ID]) {
+    for (const builtInId of [
+      BUILTIN_RULE_JETBRAINS_ID,
+      BUILTIN_RULE_CODEX_APP_ID,
+      BUILTIN_RULE_CODEX_CLI_ID
+    ]) {
       if (!rules.some((r) => r.id === builtInId)) {
         const builtIn = createBuiltInRuleById(builtInId, now);
-        if (builtIn) rules.push(builtIn);
+        if (builtIn) {
+          rules.push(builtIn);
+          changed = true;
+        }
       }
     }
     rules.sort((a, b) => a.priority - b.priority);
@@ -196,10 +285,14 @@ export class AppStore {
       r.priority = idx;
     });
 
-    return {
+    const payload: RulesFilePayload = {
       rules,
       discovered: Array.isArray(raw.discovered) ? raw.discovered.slice(0, 50) : []
     };
+    if (changed) {
+      writeJsonFileSync(this.rulesFile, payload);
+    }
+    return payload;
   }
 
   private loadUpstreams(): Upstream[] {
@@ -332,50 +425,35 @@ export class AppStore {
   }
 
   saveProfile(input: ImpersonationProfileSave): ImpersonationProfile {
+    const idx = this.profiles.findIndex((p) => p.id === input.id);
+    if (idx < 0) {
+      throw new Error('仅支持配置内置的 Codex App 与 Codex CLI 伪装档案');
+    }
+
     const now = new Date().toISOString();
     const cleanedOverrides: ImpersonationProfile['overrides'] = {};
-    if (input.overrides.originator?.trim()) cleanedOverrides.originator = input.overrides.originator.trim();
-    if (input.overrides.userAgent?.trim()) cleanedOverrides.userAgent = input.overrides.userAgent.trim();
+    if (input.overrides.originator?.trim()) {
+      cleanedOverrides.originator = input.overrides.originator.trim();
+    }
+    if (input.overrides.userAgent?.trim()) {
+      cleanedOverrides.userAgent = input.overrides.userAgent.trim();
+    }
     if (input.overrides.version?.trim()) cleanedOverrides.version = input.overrides.version.trim();
     if (input.overrides.clientVersion?.trim()) {
       cleanedOverrides.clientVersion = input.overrides.clientVersion.trim();
     }
-    if (input.overrides.openaiBeta?.trim()) cleanedOverrides.openaiBeta = input.overrides.openaiBeta.trim();
-
-    const idx = input.id ? this.profiles.findIndex((p) => p.id === input.id) : -1;
-    let saved: ImpersonationProfile;
-
-    if (idx >= 0) {
-      const existing = this.profiles[idx];
-      saved = {
-        ...existing,
-        name: input.name.trim(),
-        description: input.description?.trim() ?? existing.description,
-        defaultOriginator: input.defaultOriginator.trim(),
-        defaultVersion: input.defaultVersion.trim(),
-        defaultClientVersion: input.defaultClientVersion.trim(),
-        autoLearnEnabled: input.autoLearnEnabled,
-        overrides: cleanedOverrides,
-        updatedAt: now
-      };
-      this.profiles[idx] = saved;
-    } else {
-      saved = {
-        id: randomUUID(),
-        name: input.name.trim(),
-        builtIn: false,
-        description: input.description?.trim() || undefined,
-        defaultOriginator: input.defaultOriginator.trim(),
-        defaultVersion: input.defaultVersion.trim(),
-        defaultClientVersion: input.defaultClientVersion.trim(),
-        autoLearnEnabled: input.autoLearnEnabled,
-        learned: {},
-        overrides: cleanedOverrides,
-        createdAt: now,
-        updatedAt: now
-      };
-      this.profiles.push(saved);
+    if (input.overrides.openaiBeta?.trim()) {
+      cleanedOverrides.openaiBeta = input.overrides.openaiBeta.trim();
     }
+
+    const existing = this.profiles[idx];
+    const saved: ImpersonationProfile = {
+      ...existing,
+      autoLearnEnabled: input.autoLearnEnabled,
+      overrides: cleanedOverrides,
+      updatedAt: now
+    };
+    this.profiles[idx] = saved;
 
     writeJsonFileSync(this.profilesFile, this.profiles);
     return { ...saved, learned: { ...saved.learned }, overrides: { ...saved.overrides } };
@@ -428,23 +506,6 @@ export class AppStore {
     };
     writeJsonFileSync(this.profilesFile, this.profiles);
     return { ...this.profiles[idx], learned: {}, overrides: { ...this.profiles[idx].overrides } };
-  }
-
-  deleteProfile(id: string): void {
-    const profile = this.profiles.find((p) => p.id === id);
-    if (!profile) return;
-    if (profile.builtIn) {
-      throw new Error('内置伪装档案不可删除');
-    }
-    const referencing = this.rules.filter(
-      (r) => r.targetProfileId === id || r.captureProfileId === id
-    );
-    if (referencing.length > 0) {
-      const names = referencing.map((r) => `「${r.name}」`).join('、');
-      throw new Error(`该档案正被规则 ${names} 引用，请先解除绑定后再删除`);
-    }
-    this.profiles = this.profiles.filter((p) => p.id !== id);
-    writeJsonFileSync(this.profilesFile, this.profiles);
   }
 
   // ---- Rules & Discovered Clients ----

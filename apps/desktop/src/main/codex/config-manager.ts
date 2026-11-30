@@ -257,16 +257,23 @@ export class CodexConfigManager {
     }
 
     const parsed = inspectCodexTomlContent(content);
-    const currentHash = sha256(content);
 
     if (hasMatchingRecord) {
-      const sameHash = currentHash === record.afterHash;
       const sameProvider = parsed.activeProvider === record.providerName;
-      const pointsToProxy =
-        parsed.currentBaseUrl !== null &&
-        this.isUrlPointingToLocalProxy(parsed.currentBaseUrl, record.localProxyBaseUrl);
+      let baseUrlMatchesRecord = false;
+      if (parsed.currentBaseUrl !== null) {
+        try {
+          baseUrlMatchesRecord =
+            normalizeBaseUrl(parsed.currentBaseUrl).toLowerCase() ===
+            normalizeBaseUrl(record.localProxyBaseUrl).toLowerCase();
+        } catch {
+          baseUrlMatchesRecord = parsed.currentBaseUrl.trim() === record.localProxyBaseUrl.trim();
+        }
+      }
 
-      if (sameHash && parsed.valid && sameProvider && pointsToProxy) {
+      // Unrelated fields in config.toml (e.g. model, reasoning_effort, [projects.*] written by Codex itself)
+      // do not conflict with takeover because lossless restore only edits [model_providers.<name>].base_url.
+      if (parsed.valid && sameProvider && baseUrlMatchesRecord) {
         return {
           configPath,
           defaultConfigPath,
@@ -285,13 +292,13 @@ export class CodexConfigManager {
         };
       }
 
-      let diffReason = '检测到 config.toml 在接管后被外部编辑器修改';
+      let diffReason = '检测到 config.toml 在接管后被外部修改';
       if (!parsed.valid) {
         diffReason = parsed.missingReason ?? 'config.toml 外部修改后校验失败';
       } else if (!sameProvider) {
         diffReason = `model_provider 已在外部从「${record.providerName}」变更为「${parsed.activeProvider}」`;
-      } else if (!pointsToProxy) {
-        diffReason = `base_url 已在外部变更为 ${parsed.currentBaseUrl}`;
+      } else if (!baseUrlMatchesRecord) {
+        diffReason = `base_url 已在外部从 ${record.localProxyBaseUrl} 变更为 ${parsed.currentBaseUrl}`;
       }
 
       return {

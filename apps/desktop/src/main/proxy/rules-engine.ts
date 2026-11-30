@@ -10,11 +10,15 @@ import type {
   RuleTestInput,
   RuleTestResult
 } from '@codex-proxy/contracts/rules';
-import { BUILTIN_RULE_CODEX_APP_ID } from '../storage/store';
+import {
+  BUILTIN_RULE_CODEX_APP_ID,
+  BUILTIN_RULE_CODEX_CLI_ID
+} from '../storage/store';
 import { computeHeaderDiff, headerValueToString } from '../utils/redact';
 import { isModelRewriteEndpoint } from '../utils/url-validation';
 
 const CODEX_APP_UA_FALLBACK_RE = /^(?:Codex Desktop|codex_chatgpt_desktop|codex_desktop)\//i;
+const CODEX_CLI_UA_FALLBACK_RE = /^(?:codex-tui|codex_cli_rs|codex_cli|codex_exec)\//i;
 
 // Heuristic guard against catastrophic backtracking (ReDoS) in user-defined regexes
 const NESTED_QUANTIFIER_RE = /\([^()]*[+*][^()]*\)[+*?{]|\([^()]*\{[0-9,]+\}[^()]*\)[+*?{]/;
@@ -240,11 +244,19 @@ export function matchClientRule(
       return rule;
     }
 
-    // PRD 4.2.2 fallback for built-in Codex App rule when originator is empty
+    // PRD 4.2.2 fallback for built-in Codex App / Codex CLI rules when originator is empty
     if (
       rule.id === BUILTIN_RULE_CODEX_APP_ID &&
       !originator &&
       CODEX_APP_UA_FALLBACK_RE.test(userAgent)
+    ) {
+      return rule;
+    }
+
+    if (
+      rule.id === BUILTIN_RULE_CODEX_CLI_ID &&
+      !originator &&
+      CODEX_CLI_UA_FALLBACK_RE.test(userAgent)
     ) {
       return rule;
     }

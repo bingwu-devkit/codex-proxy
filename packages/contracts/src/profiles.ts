@@ -43,12 +43,7 @@ export const impersonationProfileSchema = z.object({
 });
 
 export const impersonationProfileSaveSchema = z.object({
-  id: z.string().optional(),
-  name: z.string().trim().min(1, '档案名称不能为空').max(80),
-  description: z.string().max(240).optional(),
-  defaultOriginator: z.string().trim().min(1, '默认 originator 不能为空'),
-  defaultVersion: z.string().trim().min(1, '默认版本号不能为空'),
-  defaultClientVersion: z.string().trim().min(1, '默认客户端版本不能为空'),
+  id: z.string().min(1, '档案 ID 不能为空'),
   autoLearnEnabled: z.boolean(),
   overrides: impersonationProfileOverridesSchema
 });
