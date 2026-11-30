@@ -1,238 +1,139 @@
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu';
+import { Link, useLocation } from '@tanstack/react-router';
+import { IconRadar2 } from '@tabler/icons-react';
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
+  SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarRail,
-  useSidebar
+  SidebarRail
 } from '@/components/ui/sidebar';
-import { navGroups } from '@/config/nav-config';
-import { useFilteredNavGroups } from '@/hooks/use-nav';
-import { cn } from '@/lib/utils';
-import type { NavItem } from '@/types';
-import { Link, useLocation } from '@tanstack/react-router';
-import { Icons } from '../icons';
+import { StatusDot } from '@/components/sentry/status-primitives';
+import { APP_NAV_ITEMS } from '@/config/nav-config';
+import {
+  useCodexConfigStatus,
+  useDiscoveredClients,
+  useProxyStatus
+} from '@/lib/desktop-queries';
 
-// Nav styling lives here so ui/sidebar.tsx stays identical to upstream.
-// Active = soft pill + medium weight + primary-coloured icon; hover is a lighter pill.
 const itemClass =
-  'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-active:hover:bg-sidebar-accent [&>svg]:text-sidebar-foreground/60 data-active:[&>svg:first-child]:text-sidebar-primary';
-// A parent whose child is the current page gets weight + icon colour, but not the pill:
-// only the actual page is highlighted, so there's one pill per screen.
-const branchActiveClass =
-  'font-medium text-sidebar-foreground [&>svg:first-child]:text-sidebar-primary';
-const subItemClass =
-  'text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground data-active:bg-sidebar-accent data-active:font-medium data-active:text-sidebar-accent-foreground data-active:hover:bg-sidebar-accent';
-// 4px horizontal padding on the icon rail lets 32px buttons fit the 2.375rem rail
+  'h-8 rounded-md text-[13px] text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground data-active:bg-sidebar-accent data-active:font-semibold data-active:text-sidebar-accent-foreground data-active:border data-active:border-primary/25 [&>svg]:size-4 [&>svg]:text-muted-foreground data-active:[&>svg:first-child]:text-primary';
+
 const railPadding = 'group-data-[collapsible=icon]:px-1';
 
 export default function AppSidebar() {
   const { pathname } = useLocation();
-  const filteredGroups = useFilteredNavGroups(navGroups);
+  const { data: proxy } = useProxyStatus();
+  const { data: codex } = useCodexConfigStatus();
+  const { data: discovered } = useDiscoveredClients();
+
+  const discoveredCount = discovered?.length ?? 0;
+  const hasConfigWarning =
+    codex?.state === 'ExternalModified' ||
+    (!proxy?.running && codex?.state === 'TakenOver');
+
+  const proxyDotTone =
+    proxy?.state === 'error'
+      ? 'danger'
+      : !proxy?.running && codex?.state === 'TakenOver'
+        ? 'warning'
+        : proxy?.running
+          ? 'success'
+          : 'neutral';
 
   return (
-    <Sidebar collapsible='icon' variant='inset'>
-      <SidebarHeader className={railPadding}>
+    <Sidebar collapsible='icon' variant='sidebar' className='border-r border-sidebar-border'>
+      <SidebarHeader className={`border-b border-sidebar-border/80 py-2.5 ${railPadding}`}>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
               size='lg'
-              render={<Link to='/dashboard/overview' aria-label='Codex Proxy dashboard' />}
+              className='h-9 hover:bg-sidebar-accent/60'
+              render={<Link to='/overview' aria-label='Codex Proxy 控制台' />}
             >
-              <div className='flex aspect-square size-8 shrink-0 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground'>
-                <Icons.logo className='size-4' />
+              <div className='sentry-chonk-primary flex aspect-square size-7 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground'>
+                <IconRadar2 className='size-4' />
               </div>
-              <div className='grid flex-1 text-left text-sm leading-tight'>
-                <span className='truncate font-medium'>Codex Proxy</span>
+              <div className='grid flex-1 text-left leading-tight'>
+                <span className='truncate text-[13px] font-semibold tracking-tight text-foreground'>
+                  Codex Proxy
+                </span>
+                <span className='truncate font-mono-tabular text-[10px] text-muted-foreground'>
+                  本地转发控制台
+                </span>
               </div>
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent className='overflow-x-hidden'>
-        {filteredGroups.map((group) => (
-          <SidebarGroup key={group.label || 'ungrouped'} className={railPadding}>
-            {group.label && (
-              // The rail hides labels by pulling them up over the previous group's last item
-              // (-mt-8 + opacity-0); without pointer-events-none they swallow its clicks
-              <SidebarGroupLabel className='group-data-[collapsible=icon]:pointer-events-none'>
-                {group.label}
-              </SidebarGroupLabel>
-            )}
-            <SidebarMenu className='gap-0.5'>
-              {group.items.map((item) => (
-                <NavMainItem key={item.title} item={item} pathname={pathname} />
-              ))}
-            </SidebarMenu>
-          </SidebarGroup>
-        ))}
+
+      <SidebarContent className='overflow-x-hidden py-2'>
+        <SidebarGroup className={railPadding}>
+          <SidebarGroupLabel className='px-2 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase group-data-[collapsible=icon]:pointer-events-none'>
+            监控与治理
+          </SidebarGroupLabel>
+          <SidebarMenu className='mt-1 gap-1'>
+            {APP_NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = pathname === item.to || pathname.startsWith(`${item.to}/`);
+              return (
+                <SidebarMenuItem key={item.to}>
+                  <SidebarMenuButton
+                    tooltip={item.title}
+                    isActive={isActive}
+                    className={itemClass}
+                    render={<Link to={item.to} />}
+                  >
+                    <Icon />
+                    <span>{item.title}</span>
+                  </SidebarMenuButton>
+                  {item.to === '/clients' && discoveredCount > 0 && (
+                    <SidebarMenuBadge className='rounded bg-[var(--scraps-badge-promotion-bg)] px-1.5 font-mono-tabular text-[10px] font-semibold text-promotion-strong'>
+                      {discoveredCount}
+                    </SidebarMenuBadge>
+                  )}
+                  {item.to === '/upstreams' && hasConfigWarning && (
+                    <SidebarMenuBadge>
+                      <StatusDot tone='warning' pulse />
+                    </SidebarMenuBadge>
+                  )}
+                </SidebarMenuItem>
+              );
+            })}
+          </SidebarMenu>
+        </SidebarGroup>
       </SidebarContent>
+
+      <SidebarFooter className='border-t border-sidebar-border/80 p-2 group-data-[collapsible=icon]:p-1.5'>
+        <div className='flex items-center gap-2 rounded-md border border-border/80 bg-background/70 px-2.5 py-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0'>
+          <StatusDot tone={proxyDotTone} pulse={Boolean(proxy?.running)} />
+          <div className='min-w-0 flex-1 group-data-[collapsible=icon]:hidden'>
+            <div className='flex items-center justify-between gap-1 text-[11px] font-medium text-foreground'>
+              <span className='truncate'>
+                {proxy?.running ? '代理运行中' : proxy?.state === 'error' ? '端口异常' : '代理已停止'}
+              </span>
+              <span className='shrink-0 text-[10px] text-muted-foreground'>
+                {codex?.state === 'TakenOver'
+                  ? '已接管'
+                  : codex?.state === 'ExternalModified'
+                    ? '冲突'
+                    : codex?.state === 'Ready'
+                      ? '就绪'
+                      : '未配置'}
+              </span>
+            </div>
+            <div className='truncate font-mono-tabular text-[10px] text-muted-foreground'>
+              {proxy ? `${proxy.host}:${proxy.port}` : '127.0.0.1:8787'}
+            </div>
+          </div>
+        </div>
+      </SidebarFooter>
       <SidebarRail className='hover:after:bg-transparent' />
     </Sidebar>
-  );
-}
-
-function isActivePath(pathname: string, url: string) {
-  return pathname === url || (url !== '/' && url !== '#' && pathname.startsWith(`${url}/`));
-}
-
-function NavMainItem({ item, pathname }: { item: NavItem; pathname: string }) {
-  const { state, isMobile, setOpenMobile } = useSidebar();
-  const Icon = item.icon ? Icons[item.icon] : Icons.logo;
-  const children = item.items ?? [];
-  const closeMobile = () => setOpenMobile(false);
-
-  if (children.length === 0) {
-    const active = isActivePath(pathname, item.url);
-    return (
-      <SidebarMenuItem>
-        <SidebarMenuButton
-          render={
-            <Link
-              to={item.url}
-              aria-label={item.title}
-              aria-current={active ? 'page' : undefined}
-            />
-          }
-          tooltip={item.title}
-          isActive={active}
-          className={itemClass}
-          onClick={closeMobile}
-        >
-          <Icon />
-          <span>{item.title}</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    );
-  }
-
-  const hasActiveChild = children.some((child) => isActivePath(pathname, child.url));
-
-  // The icon rail hides sub-items, so a group opens its links in a menu to the right instead
-  if (state === 'collapsed' && !isMobile) {
-    return (
-      <SidebarMenuItem>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={
-              <SidebarMenuButton
-                tooltip={item.title}
-                isActive={hasActiveChild}
-                className={cn(
-                  itemClass,
-                  'data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground'
-                )}
-              />
-            }
-          >
-            <Icon />
-            <span>{item.title}</span>
-          </DropdownMenuTrigger>
-          {/* sideOffset 16 clears the rail's own padding so the menu doesn't touch the panel */}
-          <DropdownMenuContent
-            side='right'
-            align='start'
-            sideOffset={16}
-            className='w-auto min-w-56 p-0 shadow-lg'
-          >
-            <DropdownMenuGroup className='border-b px-2.5 py-2'>
-              <DropdownMenuLabel className='flex items-center gap-2 p-0 text-sm text-foreground'>
-                <Icon className='size-4 text-muted-foreground' />
-                {item.title}
-                <span className='ml-auto text-xs font-normal text-muted-foreground tabular-nums'>
-                  {children.length}
-                </span>
-              </DropdownMenuLabel>
-            </DropdownMenuGroup>
-            <DropdownMenuGroup className='max-h-96 overflow-y-auto p-1'>
-              {children.map((child) => {
-                const ChildIcon = child.icon ? Icons[child.icon] : null;
-                const active = isActivePath(pathname, child.url);
-                return (
-                  <DropdownMenuItem
-                    key={child.title}
-                    render={
-                      <Link
-                        to={child.url}
-                        aria-label={child.title}
-                        aria-current={active ? 'page' : undefined}
-                      />
-                    }
-                    className={cn(
-                      '[&_svg]:text-muted-foreground',
-                      active && 'bg-accent font-medium text-accent-foreground'
-                    )}
-                  >
-                    {ChildIcon && <ChildIcon />}
-                    {child.title}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuGroup>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </SidebarMenuItem>
-    );
-  }
-
-  const branchActive = hasActiveChild && !isActivePath(pathname, item.url);
-
-  return (
-    <Collapsible defaultOpen={item.isActive || hasActiveChild} render={<SidebarMenuItem />}>
-      <CollapsibleTrigger
-        render={
-          <SidebarMenuButton
-            tooltip={item.title}
-            isActive={isActivePath(pathname, item.url)}
-            className={cn('group/collapsible', itemClass, branchActive && branchActiveClass)}
-          />
-        }
-      >
-        {item.icon && <Icon />}
-        <span>{item.title}</span>
-        <Icons.chevronRight className='ml-auto transition-transform duration-200 group-data-panel-open/collapsible:rotate-90' />
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <SidebarMenuSub className='gap-0.5 py-1'>
-          {children.map((child) => {
-            const active = isActivePath(pathname, child.url);
-            return (
-              <SidebarMenuSubItem key={child.title}>
-                <SidebarMenuSubButton
-                  render={
-                    <Link
-                      to={child.url}
-                      aria-label={child.title}
-                      aria-current={active ? 'page' : undefined}
-                    />
-                  }
-                  isActive={active}
-                  className={subItemClass}
-                  onClick={closeMobile}
-                >
-                  <span>{child.title}</span>
-                </SidebarMenuSubButton>
-              </SidebarMenuSubItem>
-            );
-          })}
-        </SidebarMenuSub>
-      </CollapsibleContent>
-    </Collapsible>
   );
 }

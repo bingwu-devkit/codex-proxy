@@ -1,31 +1,26 @@
 import { useRouter } from '@tanstack/react-router';
-
 import { Button } from '@/components/ui/button';
 
-type NotFoundProps = {
+export function NotFound({
+  title = '页面不存在',
+  description = '未找到对应的控制台路由，请返回总览页面。'
+}: {
   title?: string;
   description?: string;
-};
-
-export function NotFound({
-  title = "Something's missing",
-  description = "Sorry, the page you are looking for doesn't exist or has been moved."
-}: NotFoundProps) {
+}) {
   const router = useRouter();
 
   return (
-    <div className='absolute top-1/2 left-1/2 mb-16 -translate-x-1/2 -translate-y-1/2 items-center justify-center text-center'>
-      <span className='bg-linear-to-b from-foreground to-transparent bg-clip-text text-[10rem] leading-none font-extrabold text-transparent'>
-        404
-      </span>
-      <h2 className='font-heading my-2 text-2xl font-bold'>{title}</h2>
-      <p>{description}</p>
-      <div className='mt-8 flex justify-center gap-2'>
-        <Button onClick={() => router.history.back()} variant='default' size='lg'>
-          Go back
+    <div className='flex flex-1 flex-col items-center justify-center p-8 text-center'>
+      <span className='font-mono-tabular text-6xl font-bold text-primary/70'>404</span>
+      <h2 className='mt-3 text-lg font-semibold text-foreground'>{title}</h2>
+      <p className='mt-1 text-xs text-muted-foreground'>{description}</p>
+      <div className='mt-5 flex items-center gap-2'>
+        <Button onClick={() => router.history.back()} variant='outline' size='sm'>
+          返回上一页
         </Button>
-        <Button onClick={() => router.navigate({ to: '/dashboard' })} variant='ghost' size='lg'>
-          Back to Home
+        <Button onClick={() => void router.navigate({ to: '/overview' })} size='sm'>
+          回到控制台总览
         </Button>
       </div>
     </div>

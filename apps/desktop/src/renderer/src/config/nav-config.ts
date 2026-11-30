@@ -1,111 +1,47 @@
-import { NavGroup } from '@/types';
+import {
+  IconActivity,
+  IconAdjustments,
+  IconLayoutDashboard,
+  IconServerBolt,
+  IconShieldCode
+} from '@tabler/icons-react';
 
-/**
- * Navigation configuration
- *
- * This configuration is used for both the sidebar navigation and Cmd+K bar.
- * Items are organized into groups, each rendered with a SidebarGroupLabel.
- */
-export const navGroups: NavGroup[] = [
+export interface AppNavItem {
+  title: string;
+  to: '/overview' | '/clients' | '/upstreams' | '/logs' | '/settings';
+  icon: typeof IconLayoutDashboard;
+  description: string;
+}
+
+export const APP_NAV_ITEMS: AppNavItem[] = [
   {
-    label: 'Overview',
-    items: [
-      {
-        title: 'Dashboard',
-        url: '/dashboard/overview',
-        icon: 'dashboard',
-        isActive: false,
-        shortcut: ['d', 'd'],
-        items: []
-      },
-      {
-        title: 'Product',
-        url: '/dashboard/product',
-        icon: 'product',
-        shortcut: ['p', 'p'],
-        isActive: false,
-        items: []
-      },
-      {
-        title: 'Users',
-        url: '/dashboard/users',
-        icon: 'teams',
-        shortcut: ['u', 'u'],
-        isActive: false,
-        items: []
-      },
-      {
-        title: 'Kanban',
-        url: '/dashboard/kanban',
-        icon: 'kanban',
-        shortcut: ['k', 'k'],
-        isActive: false,
-        items: []
-      },
-      {
-        title: 'Chat',
-        url: '/dashboard/chat',
-        icon: 'chat',
-        shortcut: ['c', 'c'],
-        isActive: false,
-        items: []
-      },
-      {
-        title: 'AI Chat',
-        url: '/dashboard/ai-chat',
-        icon: 'sparkles',
-        shortcut: ['a', 'a'],
-        isActive: false,
-        items: []
-      }
-    ]
+    title: '控制台总览',
+    to: '/overview',
+    icon: IconLayoutDashboard,
+    description: '运行状态、一键接管与实时流量概览'
   },
   {
-    label: 'Elements',
-    items: [
-      {
-        title: 'Forms',
-        url: '#',
-        icon: 'forms',
-        isActive: true,
-        items: [
-          {
-            title: 'Basic Form',
-            url: '/dashboard/forms/basic',
-            icon: 'forms',
-            shortcut: ['f', 'f']
-          },
-          {
-            title: 'Multi-Step Form',
-            url: '/dashboard/forms/multi-step',
-            icon: 'forms'
-          },
-          {
-            title: 'Sheet & Dialog',
-            url: '/dashboard/forms/sheet-form',
-            icon: 'forms'
-          },
-          {
-            title: 'Advanced Patterns',
-            url: '/dashboard/forms/advanced',
-            icon: 'forms'
-          }
-        ]
-      },
-      {
-        title: 'React Query',
-        url: '/dashboard/react-query',
-        icon: 'code',
-        isActive: false,
-        items: []
-      },
-      {
-        title: 'Icons',
-        url: '/dashboard/elements/icons',
-        icon: 'palette',
-        isActive: false,
-        items: []
-      }
-    ]
+    title: '客户端规则',
+    to: '/clients',
+    icon: IconShieldCode,
+    description: '匹配规则、未知客户端发现与伪装档案'
+  },
+  {
+    title: '上游与配置',
+    to: '/upstreams',
+    icon: IconServerBolt,
+    description: '多上游中转站、config.toml 与快照回滚'
+  },
+  {
+    title: '请求日志',
+    to: '/logs',
+    icon: IconActivity,
+    description: '实时转发流、Header Diff、Body 录包与 cURL'
+  },
+  {
+    title: '设置',
+    to: '/settings',
+    icon: IconAdjustments,
+    description: '监听端口、出站代理、日志留存与托盘策略'
   }
 ];

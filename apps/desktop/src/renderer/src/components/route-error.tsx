@@ -1,18 +1,12 @@
 import { useEffect, useTransition } from 'react';
 import { type ErrorComponentProps, useRouter } from '@tanstack/react-router';
-
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Icons } from '@/components/icons';
+import { SentryAlertBanner } from '@/components/sentry/status-primitives';
 
-/**
- * Default error UI for routes below the root. Renders inside the dashboard
- * layout (sidebar and header stay usable) with a retry that re-runs loaders.
- */
 export function RouteError({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const message = error instanceof Error ? error.message : 'An unexpected error occurred.';
+  const message = error instanceof Error ? error.message : '页面渲染发生未知错误';
 
   useEffect(() => {
     console.error(error);
@@ -26,27 +20,17 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
   };
 
   return (
-    <div className='p-4 md:px-6'>
-      <Alert variant='destructive'>
-        <Icons.alertCircle className='h-4 w-4' />
-        <AlertTitle>Something went wrong</AlertTitle>
-        <AlertDescription className='flex flex-col items-start gap-3'>
-          <span>{message}</span>
+    <div className='p-6'>
+      <SentryAlertBanner
+        tone='danger'
+        title='界面加载异常'
+        description={message}
+        actions={
           <Button variant='outline' size='sm' onClick={retry} disabled={isPending}>
-            {isPending ? (
-              <>
-                <Icons.spinner className='mr-2 h-4 w-4 animate-spin' aria-hidden='true' />
-                Retrying...
-              </>
-            ) : (
-              'Try again'
-            )}
+            {isPending ? '重试中...' : '重新加载'}
           </Button>
-          <span role='status' aria-live='polite' className='sr-only'>
-            {isPending ? 'Retrying' : ''}
-          </span>
-        </AlertDescription>
-      </Alert>
+        }
+      />
     </div>
   );
 }

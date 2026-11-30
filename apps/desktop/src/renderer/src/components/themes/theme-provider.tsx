@@ -1,45 +1,91 @@
-import { createContext, useContext, useLayoutEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import type { ThemeMode } from '@codex-proxy/contracts/settings';
 
-type Mode = 'light' | 'dark';
-type Theme = Mode | 'system';
+const THEME_STORAGE_KEY = 'codex-proxy-theme-mode';
 
-const ThemeContext = createContext<{
-  theme: Theme;
-  resolvedTheme: Mode;
-  setTheme: (theme: Theme) => void;
-} | null>(null);
+interface ThemeContextValue {
+  theme: ThemeMode;
+  resolvedTheme: 'light' | 'dark';
+  setTheme: (mode: ThemeMode) => void;
+}
 
-const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+const ThemeContext = createContext<ThemeContextValue>({
+  theme: 'system',
+  resolvedTheme: 'dark',
+  setTheme: () => {}
+});
 
-export default function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem('theme');
-    return saved === 'light' || saved === 'dark' ? saved : 'system';
-  });
-  const [systemDark, setSystemDark] = useState(systemTheme.matches);
-  const resolvedTheme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
-
-  useLayoutEffect(() => {
-    const update = (event: MediaQueryListEvent) => setSystemDark(event.matches);
-    systemTheme.addEventListener('change', update);
-    return () => systemTheme.removeEventListener('change', update);
-  }, []);
-
-  useLayoutEffect(() => {
-    document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
-    document.documentElement.style.colorScheme = resolvedTheme;
-    localStorage.setItem('theme', theme);
-  }, [resolvedTheme, theme]);
-
-  return (
-    <ThemeContext.Provider value={{ theme, resolvedTheme, setTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+function getSystemTheme(): 'light' | 'dark' {
+  if (typeof window === 'undefined') return 'dark';
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 export function useTheme() {
-  const context = useContext(ThemeContext);
-  if (!context) throw new Error('useTheme must be used within a ThemeProvider');
-  return context;
+  return useContext(ThemeContext);
+}
+
+export default function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const [theme, setThemeState] = useState<ThemeMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+    } catch {
+      // ignore
+    }
+    return 'system';
+  });
+
+  const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(getSystemTheme);
+
+  // Hydrate persisted preference from main-process settings.json
+  useEffect(() => {
+    let active = true;
+    void window.desktop.settings
+      .get()
+      .then((settings) => {
+        if (!active) return;
+        setThemeState(settings.themeMode);
+        try {
+          window.localStorage.setItem(THEME_STORAGE_KEY, settings.themeMode);
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = () => setSystemTheme(media.matches ? 'dark' : 'light');
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  const resolvedTheme: 'light' | 'dark' = theme === 'system' ? systemTheme : theme;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('dark', resolvedTheme === 'dark');
+    root.style.colorScheme = resolvedTheme;
+  }, [resolvedTheme]);
+
+  const setTheme = useCallback((mode: ThemeMode) => {
+    setThemeState(mode);
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, mode);
+    } catch {
+      // ignore
+    }
+    void window.desktop.settings.update({ themeMode: mode }).catch(() => {});
+  }, []);
+
+  const value = useMemo(
+    () => ({ theme, resolvedTheme, setTheme }),
+    [theme, resolvedTheme, setTheme]
+  );
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

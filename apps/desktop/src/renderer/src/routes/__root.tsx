@@ -1,38 +1,44 @@
-import { TanStackDevtools } from '@tanstack/react-devtools';
-import { formDevtoolsPlugin } from '@tanstack/react-form-devtools';
-import { hotkeysDevtoolsPlugin } from '@tanstack/react-hotkeys-devtools';
 import type { QueryClient } from '@tanstack/react-query';
-import { ReactQueryDevtoolsPanel } from '@tanstack/react-query-devtools';
 import { createRootRouteWithContext, HeadContent, Outlet } from '@tanstack/react-router';
-import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools';
 import { NuqsAdapter } from 'nuqs/adapters/tanstack-router';
-import { ActiveThemeProvider } from '@/components/themes/active-theme';
+import AppSidebar from '@/components/layout/app-sidebar';
+import Header from '@/components/layout/header';
 import ThemeProvider from '@/components/themes/theme-provider';
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { useDesktopEventSync } from '@/lib/desktop-queries';
 
 export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({ meta: [{ title: 'Codex Proxy' }] }),
   shellComponent: RootLayout,
-  component: Outlet
+  component: DesktopAppShell
 });
 
 function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <ThemeProvider>
-      <ActiveThemeProvider>
+      <TooltipProvider>
         <HeadContent />
         <NuqsAdapter>{children}</NuqsAdapter>
-        <Toaster />
-      </ActiveThemeProvider>
-      <TanStackDevtools
-        config={{ position: 'bottom-left' }}
-        plugins={[
-          { name: 'TanStack Router', render: <TanStackRouterDevtoolsPanel /> },
-          { name: 'TanStack Query', render: <ReactQueryDevtoolsPanel /> },
-          formDevtoolsPlugin(),
-          hotkeysDevtoolsPlugin()
-        ]}
-      />
+        <Toaster position='bottom-right' richColors />
+      </TooltipProvider>
     </ThemeProvider>
+  );
+}
+
+function DesktopAppShell() {
+  useDesktopEventSync();
+
+  return (
+    <SidebarProvider defaultOpen>
+      <AppSidebar />
+      <SidebarInset className='flex h-dvh min-w-0 flex-col overflow-hidden bg-background'>
+        <Header />
+        <main className='flex min-h-0 flex-1 flex-col overflow-hidden'>
+          <Outlet />
+        </main>
+      </SidebarInset>
+    </SidebarProvider>
   );
 }

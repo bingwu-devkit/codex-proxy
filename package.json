@@ -7,6 +7,7 @@
     "build": "turbo run build",
     "build:win": "turbo run package:win --filter=@codex-proxy/desktop",
     "typecheck": "turbo run typecheck",
+    "test": "pnpm --filter @codex-proxy/desktop test",
     "lint": "oxlint && pnpm run lint:deprecated",
     "lint:deprecated": "oxlint --type-aware -A all -D typescript/no-deprecated --ignore-pattern \"**/components/ui/**\" --ignore-pattern \"**/components/data-table/**\" --ignore-pattern \"**/hooks/use-data-table.ts\" apps/desktop/src/renderer/src",
     "lint:fix": "oxlint --fix",
