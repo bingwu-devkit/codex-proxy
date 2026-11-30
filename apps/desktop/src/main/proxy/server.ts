@@ -20,6 +20,7 @@ import {
 } from '../utils/url-validation';
 import {
   createOutboundHttpRequest,
+  DEFAULT_CONNECT_TIMEOUT_MS,
   resolveEffectiveOutboundProxy,
   type SystemProxyResolver
 } from './outbound-transport';
@@ -569,10 +570,9 @@ export class ProxyEngine {
     try {
       const proxyUrl = await resolveEffectiveOutboundProxy(
         targetUrl.href,
-        settings,
         this.hooks.resolveSystemProxy
       );
-      const connectTimeoutMs = settings.connectTimeoutSec * 1000;
+      const connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
 
       const outbound = await createOutboundHttpRequest({
         targetUrl,

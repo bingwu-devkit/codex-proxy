@@ -60,6 +60,7 @@
     "date-fns": "catalog:",
     "electron": "catalog:",
     "electron-builder": "catalog:",
+    "electron-updater": "catalog:",
     "electron-vite": "catalog:",
     "embla-carousel-react": "catalog:",
     "input-otp": "catalog:",

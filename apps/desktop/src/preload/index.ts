@@ -60,8 +60,16 @@ const desktop: DesktopApi = {
   },
   system: {
     openPath: (input) => ipcRenderer.invoke(ipcChannels.system.openPath, input),
+    openExternal: (input) => ipcRenderer.invoke(ipcChannels.system.openExternal, input),
     pickConfigFile: () => ipcRenderer.invoke(ipcChannels.system.pickConfigFile),
-    getPaths: () => ipcRenderer.invoke(ipcChannels.system.getPaths)
+    getPaths: () => ipcRenderer.invoke(ipcChannels.system.getPaths),
+    getAppInfo: () => ipcRenderer.invoke(ipcChannels.system.getAppInfo)
+  },
+  updater: {
+    getState: () => ipcRenderer.invoke(ipcChannels.updater.getState),
+    checkForUpdates: () => ipcRenderer.invoke(ipcChannels.updater.checkForUpdates),
+    downloadUpdate: () => ipcRenderer.invoke(ipcChannels.updater.downloadUpdate),
+    quitAndInstall: () => ipcRenderer.invoke(ipcChannels.updater.quitAndInstall)
   },
   events: {
     onProxyStatusChanged: (cb) => subscribe(ipcEvents.proxyStatusChanged, cb),
@@ -70,7 +78,9 @@ const desktop: DesktopApi = {
     onCodexConfigStateChanged: (cb) => subscribe(ipcEvents.codexConfigStateChanged, cb),
     onLogEntryAdded: (cb) => subscribe(ipcEvents.logsEntryAdded, cb),
     onLogEntryUpdated: (cb) => subscribe(ipcEvents.logsEntryUpdated, cb),
-    onTrayMinimizedHint: (cb) => subscribe(ipcEvents.trayMinimizedHint, cb)
+    onTrayMinimizedHint: (cb) => subscribe(ipcEvents.trayMinimizedHint, cb),
+    onUpdaterStateChanged: (cb) => subscribe(ipcEvents.updaterStateChanged, cb),
+    onOpenUpdatesView: (cb) => subscribe(ipcEvents.openUpdatesView, cb)
   }
 };
 

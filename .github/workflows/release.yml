@@ -145,12 +145,16 @@ jobs:
           $tag = "v$env:RELEASE_VERSION"
           $installer = "apps/desktop/dist/codex-proxy-$env:RELEASE_VERSION-setup.exe"
           $blockmap = "$installer.blockmap"
+          $latestYml = "apps/desktop/dist/latest.yml"
 
           if (-not (Test-Path $installer)) {
             throw "Installer not found: $installer"
           }
+          if (-not (Test-Path $latestYml)) {
+            throw "Auto-update manifest not found: $latestYml"
+          }
 
-          $assets = @($installer)
+          $assets = @($installer, $latestYml)
           if (Test-Path $blockmap) {
             $assets += $blockmap
           }

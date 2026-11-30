@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { app, BrowserWindow, dialog, nativeImage, shell } from 'electron';
 import { ipcEvents } from '@codex-proxy/contracts/ipc';
+import { getAppInfo } from './app-info';
 import { renderBrandIconPng } from './brand-icon';
 import { CodexConfigManager } from './codex/config-manager';
 import { registerIpcHandlers } from './ipc';
@@ -11,14 +12,22 @@ import { ProxyEngine } from './proxy/server';
 import { LogStore } from './storage/log-store';
 import { AppStore } from './storage/store';
 import { TrayManager } from './tray';
+import { AppUpdaterService } from './updater';
 
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
 let isQuitPromptOpen = false;
 
-function openExternal(url: string) {
-  if (URL.parse(url)?.protocol !== 'https:') return;
-  void shell.openExternal(url).catch((error: unknown) => console.error(error));
+async function openExternalHttpsUrl(url: string): Promise<void> {
+  const parsed = URL.parse(url);
+  if (!parsed || parsed.protocol !== 'https:') {
+    throw new Error('仅允许在外部浏览器打开 HTTPS 链接');
+  }
+  await shell.openExternal(parsed.href);
+}
+
+function openExternalSafe(url: string) {
+  void openExternalHttpsUrl(url).catch((error: unknown) => console.error(error));
 }
 
 function sendEventToRenderer(channel: string, payload?: unknown) {
@@ -37,6 +46,7 @@ if (!gotSingleInstanceLock) {
   let configManager: CodexConfigManager;
   let proxyEngine: ProxyEngine;
   let trayManager: TrayManager;
+  let updater: AppUpdaterService;
 
   const showMainWindow = () => {
     if (!mainWindow) return;
@@ -47,7 +57,7 @@ if (!gotSingleInstanceLock) {
 
   const syncTray = () => {
     if (!trayManager || !proxyEngine || !configManager) return;
-    trayManager.update(proxyEngine.getStatus(), configManager.inspect());
+    trayManager.update(proxyEngine.getStatus(), configManager.inspect(), updater?.getState());
   };
 
   const broadcastProfiles = () => {
@@ -69,8 +79,86 @@ if (!gotSingleInstanceLock) {
     syncTray();
   };
 
-  const performFinalQuit = async () => {
+  const resolveTakeoverBeforeQuit = async (isForUpdate: boolean): Promise<boolean> => {
+    if (isQuitting || isQuitPromptOpen) return false;
+    const settings = store.getSettings();
+    const codexStatus = configManager.inspect();
+
+    if (codexStatus.state !== 'TakenOver') {
+      return true;
+    }
+
+    if (settings.quitTakeoverPolicy === 'auto_restore') {
+      try {
+        configManager.restore();
+        return true;
+      } catch (error) {
+        isQuitPromptOpen = true;
+        const choice = await dialog.showMessageBox({
+          type: 'warning',
+          title: isForUpdate
+            ? '安装更新前还原 config.toml 遇到冲突'
+            : '退出前还原 config.toml 遇到冲突',
+          message: '自动还原 Codex 配置失败',
+          detail: `${error instanceof Error ? error.message : String(error)}\n\n请选择${isForUpdate ? '安装' : '退出'}方式：`,
+          buttons: [
+            isForUpdate ? '保留外部修改并继续安装' : '保留外部修改并退出',
+            isForUpdate ? '仅还原原始 base_url 并继续安装' : '仅还原原始 base_url 并退出',
+            '取消'
+          ],
+          defaultId: 0,
+          cancelId: 2
+        });
+        isQuitPromptOpen = false;
+        if (choice.response === 2) return false;
+        if (choice.response === 1) {
+          try {
+            configManager.resolveConflict({ resolution: 'force_restore' });
+          } catch (e) {
+            console.error('Force restore failed on quit:', e);
+          }
+        } else {
+          configManager.resolveConflict({ resolution: 'keep_external' });
+        }
+        return true;
+      }
+    }
+
+    if (settings.quitTakeoverPolicy === 'prompt') {
+      isQuitPromptOpen = true;
+      const choice = await dialog.showMessageBox({
+        type: 'question',
+        title: isForUpdate ? '重启安装 Codex Proxy 更新' : '退出 Codex Proxy',
+        message: '当前 ~/.codex/config.toml 仍指向本地代理',
+        detail: isForUpdate
+          ? '安装更新期间代理将短暂停止。建议先还原原始 base_url 再重启安装，避免安装中途取消导致上游不可达。'
+          : '若直接退出而不还原，IDE / Codex 将暂时无法连接上游接口。建议还原原始 base_url 后退出。',
+        buttons: [
+          isForUpdate ? '还原配置并重启安装' : '还原配置并退出',
+          isForUpdate ? '保持接管并重启安装' : '保持接管直接退出',
+          '取消'
+        ],
+        defaultId: 0,
+        cancelId: 2
+      });
+      isQuitPromptOpen = false;
+      if (choice.response === 2) return false;
+      if (choice.response === 0) {
+        try {
+          configManager.restore();
+        } catch (e) {
+          console.error('Restore failed during quit prompt:', e);
+        }
+      }
+      return true;
+    }
+
+    return true;
+  };
+
+  const cleanupBeforeExit = async () => {
     isQuitting = true;
+    updater?.dispose();
     configManager?.stopWatching();
     try {
       await proxyEngine?.stop();
@@ -78,74 +166,20 @@ if (!gotSingleInstanceLock) {
       // ignore stop error during exit
     }
     trayManager?.destroy();
-    app.quit();
   };
 
   const requestAppQuit = async () => {
-    if (isQuitting || isQuitPromptOpen) return;
-    const settings = store.getSettings();
-    const codexStatus = configManager.inspect();
+    const canQuit = await resolveTakeoverBeforeQuit(false);
+    if (!canQuit) return;
+    await cleanupBeforeExit();
+    app.quit();
+  };
 
-    if (codexStatus.state === 'TakenOver') {
-      if (settings.quitTakeoverPolicy === 'auto_restore') {
-        try {
-          configManager.restore();
-          await performFinalQuit();
-          return;
-        } catch (error) {
-          isQuitPromptOpen = true;
-          const choice = await dialog.showMessageBox({
-            type: 'warning',
-            title: '退出前还原 config.toml 遇到冲突',
-            message: '自动还原 Codex 配置失败',
-            detail: `${error instanceof Error ? error.message : String(error)}\n\n请选择退出方式：`,
-            buttons: ['保留外部修改并退出', '仅还原原始 base_url 并退出', '取消退出'],
-            defaultId: 0,
-            cancelId: 2
-          });
-          isQuitPromptOpen = false;
-          if (choice.response === 2) return;
-          if (choice.response === 1) {
-            try {
-              configManager.resolveConflict({ resolution: 'force_restore' });
-            } catch (e) {
-              console.error('Force restore failed on quit:', e);
-            }
-          } else {
-            configManager.resolveConflict({ resolution: 'keep_external' });
-          }
-          await performFinalQuit();
-          return;
-        }
-      }
-
-      if (settings.quitTakeoverPolicy === 'prompt') {
-        isQuitPromptOpen = true;
-        const choice = await dialog.showMessageBox({
-          type: 'question',
-          title: '退出 Codex Proxy',
-          message: '当前 ~/.codex/config.toml 仍指向本地代理',
-          detail:
-            '若直接退出而不还原，IDE / Codex 将暂时无法连接上游接口。建议还原原始 base_url 后退出。',
-          buttons: ['还原配置并退出', '保持接管直接退出', '取消'],
-          defaultId: 0,
-          cancelId: 2
-        });
-        isQuitPromptOpen = false;
-        if (choice.response === 2) return;
-        if (choice.response === 0) {
-          try {
-            configManager.restore();
-          } catch (e) {
-            console.error('Restore failed during quit prompt:', e);
-          }
-        }
-        await performFinalQuit();
-        return;
-      }
-    }
-
-    await performFinalQuit();
+  const prepareForInstallQuit = async (): Promise<boolean> => {
+    const canQuit = await resolveTakeoverBeforeQuit(true);
+    if (!canQuit) return false;
+    await cleanupBeforeExit();
+    return true;
   };
 
   const createWindow = (startHidden: boolean) => {
@@ -184,11 +218,14 @@ if (!gotSingleInstanceLock) {
 
     registerIpcHandlers(window.webContents, isRendererUrl, {
       dataDir: app.getPath('userData'),
+      appInfo: getAppInfo(),
       store,
       logStore,
       proxyEngine,
       configManager,
+      updater,
       getWindow: () => mainWindow,
+      openExternal: openExternalHttpsUrl,
       broadcastProfiles,
       broadcastDiscovered,
       broadcastCodexState,
@@ -196,13 +233,13 @@ if (!gotSingleInstanceLock) {
     });
 
     window.webContents.setWindowOpenHandler(({ url }) => {
-      openExternal(url);
+      openExternalSafe(url);
       return { action: 'deny' };
     });
     window.webContents.on('will-navigate', (event) => {
       if (isRendererUrl(event.url)) return;
       event.preventDefault();
-      openExternal(event.url);
+      openExternalSafe(event.url);
     });
     window.webContents.on('will-redirect', (event) => {
       if (!isRendererUrl(event.url)) event.preventDefault();
@@ -238,6 +275,26 @@ if (!gotSingleInstanceLock) {
     void load.catch((error: unknown) => console.error(error));
   };
 
+  const openUpdatesViewFromTray = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow(false);
+      mainWindow?.webContents.once('did-finish-load', () => {
+        sendEventToRenderer(ipcEvents.openUpdatesView);
+      });
+    } else {
+      showMainWindow();
+      sendEventToRenderer(ipcEvents.openUpdatesView);
+    }
+
+    const currentStatus = updater.getState().status;
+    if (
+      updater.isSupported() &&
+      (currentStatus === 'idle' || currentStatus === 'not-available' || currentStatus === 'error')
+    ) {
+      void updater.checkForUpdates();
+    }
+  };
+
   app.on('second-instance', () => {
     showMainWindow();
   });
@@ -252,6 +309,7 @@ if (!gotSingleInstanceLock) {
   void app.whenReady().then(async () => {
     app.setAppUserModelId('com.bingwu.codexproxy');
     const dataDir = app.getPath('userData');
+    const appInfo = getAppInfo();
 
     store = new AppStore(dataDir);
     const settings = store.getSettings();
@@ -282,6 +340,15 @@ if (!gotSingleInstanceLock) {
         broadcastProfiles();
       },
       resolveSystemProxy: resolveElectronSystemProxy
+    });
+
+    updater = new AppUpdaterService({
+      appInfo,
+      onStateChanged: (state) => {
+        sendEventToRenderer(ipcEvents.updaterStateChanged, state);
+        syncTray();
+      },
+      prepareForInstallQuit
     });
 
     configManager.startWatching();
@@ -326,12 +393,15 @@ if (!gotSingleInstanceLock) {
         }
         syncTray();
       },
+      onOpenUpdates: openUpdatesViewFromTray,
       onQuitApp: requestAppQuit
     });
-    trayManager.init(proxyEngine.getStatus(), configManager.inspect());
+    trayManager.init(proxyEngine.getStatus(), configManager.inspect(), updater.getState());
 
     const launchedMinimized = process.argv.includes('--minimized') || settings.startMinimizedToTray;
     createWindow(launchedMinimized);
+
+    updater.scheduleStartupCheck(settings.autoCheckUpdates, 5_000);
 
     app.on('activate', () => {
       if (!mainWindow || mainWindow.isDestroyed()) {

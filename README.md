@@ -13,7 +13,8 @@
 - **客户端规则引擎与自动发现**：内置 JetBrains IDE、Codex App、Codex CLI 规则，支持拖拽调整优先级、正则匹配与规则测试器；未命中规则的新客户端指纹会自动汇总，支持一键转为正式代理规则。
 - **伪装档案自动学习**：当 Codex App 或 Codex CLI 经过本地代理发包时，自动捕获并更新对应客户端的最新请求头档案，也支持手动覆盖与重置。
 - **实时请求日志工作台**：流式记录 `/responses`（SSE）等转发请求，支持按客户端、动作、状态码与关键词筛选，查看 Header Diff、Body 录包、TTFB / 总耗时，并支持导出 JSON 与一键生成 `cURL`。
-- **安全与运行控制**：支持监听端口热更新自动同步 `config.toml`、仅放行 `/responses` 与 `/models` 路径白名单、未知客户端严格拦截模式（HTTP 403）、出站网络代理与超时策略，以及系统托盘常驻。
+- **安全与运行控制**：支持监听端口热更新自动同步 `config.toml`、仅放行 `/responses` 与 `/models` 路径白名单、未知客户端严格拦截模式（HTTP 403），以及系统托盘常驻。出站请求跟随系统网络代理，连接超时为 30 秒。
+- **Windows 应用内更新**：可在设置或系统托盘检查 GitHub Releases 上的新版本，并在下载完成后重启安装。
 
 ## 界面预览
 
@@ -37,7 +38,7 @@
 
 ### 系统与安全设置
 
-统一管理本地监听 Host/Port、端口同步与准入白名单、Codex 配置文件路径及 `base_url` 历史快照备份、出站代理与托盘策略。
+统一管理本地监听 Host/Port、端口同步与准入白名单、Codex 配置文件路径及 `base_url` 历史快照备份、托盘策略与应用更新。
 
 ![系统与安全设置](./images/settings.png)
 
@@ -48,6 +49,8 @@
 前往 [GitHub Releases](https://github.com/bingwu-devkit/codex-proxy/releases) 下载最新版本的 Windows x64 安装包：
 
 - `codex-proxy-<version>-setup.exe`（NSIS 安装程序）
+
+从 `1.0.1` 升级时，先从 GitHub Releases 下载并运行新版安装包。升级完成后，可在应用内检查后续版本。
 
 ### 共享契约包（npm）
 

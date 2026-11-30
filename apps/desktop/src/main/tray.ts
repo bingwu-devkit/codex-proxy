@@ -1,11 +1,28 @@
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
 import type { CodexConfigStatus } from '@codex-proxy/contracts/codex-config';
 import type { ProxyStatus } from '@codex-proxy/contracts/proxy';
+import type { UpdateState } from '@codex-proxy/contracts/updater';
 import { renderTrayIconPng, type TrayIconVariant } from './brand-icon';
 
 function createStatusTrayIcon(variant: TrayIconVariant): NativeImage {
   const png = renderTrayIconPng(variant, 32);
   return nativeImage.createFromBuffer(png, { width: 32, height: 32, scaleFactor: 2 });
+}
+
+function formatUpdateMenuLabel(updateState?: UpdateState): string {
+  if (!updateState) return '检查更新';
+  if (updateState.status === 'checking') return '正在检查更新...';
+  if (updateState.status === 'downloading') {
+    const percent = Math.round(updateState.progress?.percent ?? 0);
+    return `正在下载更新 (${percent}%)`;
+  }
+  if (updateState.status === 'downloaded' && updateState.latestVersion) {
+    return `更新已就绪 (v${updateState.latestVersion}) · 重启安装`;
+  }
+  if (updateState.status === 'available' && updateState.latestVersion) {
+    return `发现新版本 (v${updateState.latestVersion})`;
+  }
+  return '检查更新';
 }
 
 export interface TrayCallbacks {
@@ -14,6 +31,7 @@ export interface TrayCallbacks {
   onStopProxy: () => Promise<void>;
   onTakeoverConfig: () => Promise<void>;
   onRestoreConfig: () => Promise<void>;
+  onOpenUpdates: () => void;
   onQuitApp: () => Promise<void>;
 }
 
@@ -30,15 +48,19 @@ export class TrayManager {
     };
   }
 
-  init(proxyStatus: ProxyStatus, codexStatus: CodexConfigStatus): void {
+  init(proxyStatus: ProxyStatus, codexStatus: CodexConfigStatus, updateState?: UpdateState): void {
     if (this.tray) return;
     this.tray = new Tray(this.icons.stopped);
     this.tray.on('click', () => this.callbacks.onShowWindow());
     this.tray.on('double-click', () => this.callbacks.onShowWindow());
-    this.update(proxyStatus, codexStatus);
+    this.update(proxyStatus, codexStatus, updateState);
   }
 
-  update(proxyStatus: ProxyStatus, codexStatus: CodexConfigStatus): void {
+  update(
+    proxyStatus: ProxyStatus,
+    codexStatus: CodexConfigStatus,
+    updateState?: UpdateState
+  ): void {
     if (!this.tray) return;
 
     const isTakenOverStopped = !proxyStatus.running && codexStatus.state === 'TakenOver';
@@ -119,6 +141,11 @@ export class TrayManager {
             void this.callbacks.onTakeoverConfig();
           }
         }
+      },
+      { type: 'separator' },
+      {
+        label: formatUpdateMenuLabel(updateState),
+        click: () => this.callbacks.onOpenUpdates()
       },
       { type: 'separator' },
       {

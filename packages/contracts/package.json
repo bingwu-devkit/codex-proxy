@@ -23,6 +23,7 @@
     "./codex-config": "./src/codex-config.ts",
     "./logs": "./src/logs.ts",
     "./settings": "./src/settings.ts",
+    "./updater": "./src/updater.ts",
     "./ipc": "./src/ipc.ts"
   },
   "publishConfig": {
@@ -50,6 +51,10 @@
       "./settings": {
         "types": "./dist/settings.d.ts",
         "default": "./dist/settings.js"
+      },
+      "./updater": {
+        "types": "./dist/updater.d.ts",
+        "default": "./dist/updater.js"
       },
       "./ipc": {
         "types": "./dist/ipc.d.ts",
