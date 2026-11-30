@@ -108,7 +108,11 @@ const OPERATOR_LABELS: Record<RuleMatcherOperator, string> = {
   regex: '正则匹配'
 };
 
-function newMatcher(field = 'originator', operator: RuleMatcherOperator = 'contains', value = ''): RuleMatcher {
+function newMatcher(
+  field = 'originator',
+  operator: RuleMatcherOperator = 'contains',
+  value = ''
+): RuleMatcher {
   return {
     id: crypto.randomUUID(),
     field,
@@ -167,7 +171,7 @@ function SortableRuleRow({
         <IconGripVertical className='size-4' />
       </button>
 
-      <span className='w-6 font-mono-tabular text-[11px] font-semibold text-muted-foreground'>
+      <span className='font-mono-tabular w-6 text-[11px] font-semibold text-muted-foreground'>
         #{index + 1}
       </span>
 
@@ -200,7 +204,7 @@ function SortableRuleRow({
           {rule.matchers.map((m) => (
             <span
               key={m.id}
-              className='max-w-xs truncate rounded border border-border/80 bg-card px-1.5 py-0.5 font-mono-tabular text-[10px]'
+              className='font-mono-tabular max-w-xs truncate rounded border border-border/80 bg-card px-1.5 py-0.5 text-[10px]'
               title={`${m.field} ${m.operator} ${m.value}`}
             >
               {m.field} {OPERATOR_LABELS[m.operator]} "{m.value}"
@@ -329,13 +333,15 @@ function ProfileCard({
         <div className='flex flex-col justify-between p-4'>
           <div className='space-y-2.5'>
             <div className='flex items-center justify-between'>
-              <span className='text-xs font-semibold text-foreground'>1. 自动捕获值（Learned）</span>
+              <span className='text-xs font-semibold text-foreground'>
+                1. 自动捕获值（Learned）
+              </span>
               <Button size='xs' variant='ghost' onClick={onResetLearned}>
                 <IconEraser className='size-3' />
                 清空缓存
               </Button>
             </div>
-            <div className='space-y-1.5 rounded-md border border-border bg-background/70 p-2.5 font-mono-tabular text-[11px]'>
+            <div className='font-mono-tabular space-y-1.5 rounded-md border border-border bg-background/70 p-2.5 text-[11px]'>
               <div>
                 <span className='text-muted-foreground'>originator: </span>
                 <span className='text-foreground'>{profile.learned.originator ?? '—'}</span>
@@ -360,7 +366,7 @@ function ProfileCard({
               </div>
             </div>
           </div>
-          <div className='mt-3 rounded border border-border/70 bg-secondary/40 px-2.5 py-2 font-mono-tabular text-[10px] text-muted-foreground'>
+          <div className='font-mono-tabular mt-3 rounded border border-border/70 bg-secondary/40 px-2.5 py-2 text-[10px] text-muted-foreground'>
             内置兜底：{profile.defaultOriginator} / v{profile.defaultVersion} (client{' '}
             {profile.defaultClientVersion})
           </div>
@@ -384,7 +390,7 @@ function ProfileCard({
                   value={ovOriginator}
                   onChange={(e) => setOvOriginator(e.target.value)}
                   placeholder='留空回退学习/默认'
-                  className='sentry-debossed h-7 font-mono-tabular text-[11px]'
+                  className='sentry-debossed font-mono-tabular h-7 text-[11px]'
                 />
               </div>
               <div className='space-y-1'>
@@ -393,7 +399,7 @@ function ProfileCard({
                   value={ovVersion}
                   onChange={(e) => setOvVersion(e.target.value)}
                   placeholder='例如 0.171.0-alpha'
-                  className='sentry-debossed h-7 font-mono-tabular text-[11px]'
+                  className='sentry-debossed font-mono-tabular h-7 text-[11px]'
                 />
               </div>
             </div>
@@ -403,7 +409,7 @@ function ProfileCard({
                 value={ovUserAgent}
                 onChange={(e) => setOvUserAgent(e.target.value)}
                 placeholder='留空自动改写或复用学习 UA'
-                className='sentry-debossed h-7 font-mono-tabular text-[11px]'
+                className='sentry-debossed font-mono-tabular h-7 text-[11px]'
               />
             </div>
             <div className='grid grid-cols-2 gap-2'>
@@ -413,7 +419,7 @@ function ProfileCard({
                   value={ovClientVersion}
                   onChange={(e) => setOvClientVersion(e.target.value)}
                   placeholder='例如 26.1120.50957'
-                  className='sentry-debossed h-7 font-mono-tabular text-[11px]'
+                  className='sentry-debossed font-mono-tabular h-7 text-[11px]'
                 />
               </div>
               <div className='space-y-1'>
@@ -422,7 +428,7 @@ function ProfileCard({
                   value={ovOpenaiBeta}
                   onChange={(e) => setOvOpenaiBeta(e.target.value)}
                   placeholder='可选补充头'
-                  className='sentry-debossed h-7 font-mono-tabular text-[11px]'
+                  className='sentry-debossed font-mono-tabular h-7 text-[11px]'
                 />
               </div>
             </div>
@@ -432,7 +438,7 @@ function ProfileCard({
         {/* Column 3: Effective Preview */}
         <div className='space-y-2.5 p-4'>
           <span className='text-xs font-semibold text-foreground'>3. 当前实际生效预览</span>
-          <div className='space-y-1.5 rounded-md border border-primary/25 bg-[var(--scraps-alert-info-bg)] p-3 font-mono-tabular text-[11px]'>
+          <div className='font-mono-tabular space-y-1.5 rounded-md border border-primary/25 bg-[var(--scraps-alert-info-bg)] p-3 text-[11px]'>
             <div>
               <span className='text-muted-foreground'>originator: </span>
               <span className='font-semibold text-foreground'>{preview?.originator ?? '—'}</span>
@@ -453,7 +459,8 @@ function ProfileCard({
             )}
           </div>
           <p className='text-[11px] text-muted-foreground'>
-            解析优先级：手动覆盖 &gt; 自动学习捕获 &gt; 内置默认值。认证头（Authorization / x-api-key）始终原样透传。
+            解析优先级：手动覆盖 &gt; 自动学习捕获 &gt; 内置默认值。认证头（Authorization /
+            x-api-key）始终原样透传。
           </p>
         </div>
       </div>
@@ -528,7 +535,8 @@ function ClientsPage() {
     setRuleLogic('any');
     const list: RuleMatcher[] = [];
     if (originator) list.push(newMatcher('originator', 'contains', originator));
-    if (userAgent) list.push(newMatcher('user-agent', 'contains', userAgent.split(' ')[0] || userAgent));
+    if (userAgent)
+      list.push(newMatcher('user-agent', 'contains', userAgent.split(' ')[0] || userAgent));
     setRuleMatchers(list.length ? list : [newMatcher()]);
     setRuleAction('rewrite');
     setRuleTargetProfileId(defaultProfileId);
@@ -781,7 +789,10 @@ function ClientsPage() {
                 collisionDetection={closestCenter}
                 onDragEnd={handleDragEnd}
               >
-                <SortableContext items={rules.map((r) => r.id)} strategy={verticalListSortingStrategy}>
+                <SortableContext
+                  items={rules.map((r) => r.id)}
+                  strategy={verticalListSortingStrategy}
+                >
                   <div className='space-y-2'>
                     {rules.map((rule, index) => (
                       <SortableRuleRow
@@ -824,7 +835,8 @@ function ClientsPage() {
 
               {discovered.length === 0 ? (
                 <div className='px-4 py-8 text-center text-xs text-muted-foreground'>
-                  暂未发现未知客户端指纹。当其他 IDE 插件或第三方工具经过本地代理时会自动出现在这里。
+                  暂未发现未知客户端指纹。当其他 IDE
+                  插件或第三方工具经过本地代理时会自动出现在这里。
                 </div>
               ) : (
                 <div className='divide-y divide-border/70'>
@@ -848,7 +860,7 @@ function ClientsPage() {
                             {item.lastPath}
                           </span>
                         </div>
-                        <div className='truncate font-mono-tabular text-[11px] text-muted-foreground'>
+                        <div className='font-mono-tabular truncate text-[11px] text-muted-foreground'>
                           UA: {item.userAgent || '—'}
                         </div>
                       </div>
@@ -894,7 +906,9 @@ function ClientsPage() {
       <Dialog open={ruleDialogOpen} onOpenChange={setRuleDialogOpen}>
         <DialogContent className='max-h-[85vh] overflow-y-auto sm:max-w-2xl'>
           <DialogHeader>
-            <DialogTitle>{editingRule ? `编辑规则：${editingRule.name}` : '新建客户端规则'}</DialogTitle>
+            <DialogTitle>
+              {editingRule ? `编辑规则：${editingRule.name}` : '新建客户端规则'}
+            </DialogTitle>
             <DialogDescription>
               按入站请求头匹配客户端，指定执行伪装改写、原样透传（可选自动学习）或拒绝返回 403。
             </DialogDescription>
@@ -916,7 +930,10 @@ function ClientsPage() {
                 />
               </div>
               <div className='space-y-1.5 sm:col-span-4'>
-                <Label htmlFor='rule-enabled-switch' className='text-xs font-medium text-foreground'>
+                <Label
+                  htmlFor='rule-enabled-switch'
+                  className='text-xs font-medium text-foreground'
+                >
                   规则状态
                 </Label>
                 <div className='flex h-8 items-center justify-between rounded-md border border-input bg-card px-2.5'>
@@ -941,7 +958,10 @@ function ClientsPage() {
             <div className='overflow-hidden rounded-md border border-border bg-card'>
               <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/45 px-3 py-2'>
                 <div className='flex items-center gap-2'>
-                  <SentryBadge tone='accent' className='font-mono-tabular px-1.5 text-[10px] font-semibold'>
+                  <SentryBadge
+                    tone='accent'
+                    className='font-mono-tabular px-1.5 text-[10px] font-semibold'
+                  >
                     IF
                   </SentryBadge>
                   <span className='text-xs font-semibold text-foreground'>匹配条件</span>
@@ -988,11 +1008,13 @@ function ClientsPage() {
                       value={m.field}
                       onChange={(e) =>
                         setRuleMatchers((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, field: e.target.value } : item))
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, field: e.target.value } : item
+                          )
                         )
                       }
                       placeholder='originator'
-                      className='sentry-debossed h-8 w-36 shrink-0 font-mono-tabular text-xs'
+                      className='sentry-debossed font-mono-tabular h-8 w-36 shrink-0 text-xs'
                     />
                     <div className='w-28 shrink-0'>
                       <Select
@@ -1022,11 +1044,13 @@ function ClientsPage() {
                       value={m.value}
                       onChange={(e) =>
                         setRuleMatchers((prev) =>
-                          prev.map((item, i) => (i === idx ? { ...item, value: e.target.value } : item))
+                          prev.map((item, i) =>
+                            i === idx ? { ...item, value: e.target.value } : item
+                          )
                         )
                       }
                       placeholder='输入关键词或正则'
-                      className='sentry-debossed h-8 min-w-0 flex-1 font-mono-tabular text-xs'
+                      className='sentry-debossed font-mono-tabular h-8 min-w-0 flex-1 text-xs'
                     />
                     <Button
                       size='icon'
@@ -1046,7 +1070,10 @@ function ClientsPage() {
             {/* Row 3: THEN Action & Target Profile */}
             <div className='overflow-hidden rounded-md border border-border bg-card'>
               <div className='flex items-center gap-2 border-b border-border bg-secondary/45 px-3 py-2'>
-                <SentryBadge tone='promotion' className='font-mono-tabular px-1.5 text-[10px] font-semibold'>
+                <SentryBadge
+                  tone='promotion'
+                  className='font-mono-tabular px-1.5 text-[10px] font-semibold'
+                >
                   THEN
                 </SentryBadge>
                 <span className='text-xs font-semibold text-foreground'>命中后执行动作</span>
@@ -1092,8 +1119,9 @@ function ClientsPage() {
                       >
                         <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
                           <SelectValue>
-                            {profiles.find((p) => p.id === (ruleTargetProfileId || defaultProfileId))
-                              ?.name ?? 'Codex Desktop'}
+                            {profiles.find(
+                              (p) => p.id === (ruleTargetProfileId || defaultProfileId)
+                            )?.name ?? 'Codex Desktop'}
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
@@ -1109,13 +1137,14 @@ function ClientsPage() {
 
                   {ruleAction === 'passthrough' && (
                     <div className='space-y-1.5'>
-                      <Label htmlFor='rule-capture-switch' className='text-xs font-medium text-foreground'>
+                      <Label
+                        htmlFor='rule-capture-switch'
+                        className='text-xs font-medium text-foreground'
+                      >
                         特征头自动学习
                       </Label>
                       <div className='flex h-8 items-center justify-between rounded-md border border-input bg-background/70 px-2.5'>
-                        <span className='text-xs text-muted-foreground'>
-                          捕获并更新伪装档案
-                        </span>
+                        <span className='text-xs text-muted-foreground'>捕获并更新伪装档案</span>
                         <Switch
                           id='rule-capture-switch'
                           size='sm'
@@ -1153,7 +1182,10 @@ function ClientsPage() {
 
                 {ruleAction !== 'block' && (
                   <div className='space-y-1.5 border-t border-border/70 pt-3'>
-                    <Label htmlFor='rule-model-override' className='text-xs font-medium text-foreground'>
+                    <Label
+                      htmlFor='rule-model-override'
+                      className='text-xs font-medium text-foreground'
+                    >
                       独立模型覆盖（可选）
                     </Label>
                     <Input
@@ -1161,10 +1193,11 @@ function ClientsPage() {
                       value={ruleModelOverride}
                       onChange={(e) => setRuleModelOverride(e.target.value)}
                       placeholder='例如：gpt-5-codex（留空则透传原模型）'
-                      className='sentry-debossed h-8 font-mono-tabular text-xs'
+                      className='sentry-debossed font-mono-tabular h-8 text-xs'
                     />
                     <p className='text-[11px] text-muted-foreground'>
-                      仅对该规则命中的非压缩 JSON 请求（POST /responses 与 /responses/compact）替换 payload.model。
+                      仅对该规则命中的非压缩 JSON 请求（POST /responses 与 /responses/compact）替换
+                      payload.model。
                     </p>
                   </div>
                 )}
@@ -1207,7 +1240,7 @@ function ClientsPage() {
                 <Input
                   value={testOriginator}
                   onChange={(e) => setTestOriginator(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
               <div className='space-y-1'>
@@ -1215,7 +1248,7 @@ function ClientsPage() {
                 <Input
                   value={testPath}
                   onChange={(e) => setTestPath(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
             </div>
@@ -1225,7 +1258,7 @@ function ClientsPage() {
                 <Input
                   value={testUserAgent}
                   onChange={(e) => setTestUserAgent(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
               <div className='space-y-1'>
@@ -1233,7 +1266,7 @@ function ClientsPage() {
                 <Input
                   value={testModel}
                   onChange={(e) => setTestModel(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
             </div>
@@ -1252,25 +1285,33 @@ function ClientsPage() {
                     <SentryBadge tone='accent'>{testResult.ruleName}</SentryBadge>
                   ) : (
                     <SentryBadge tone={testResult.blockedByStrictMode ? 'danger' : 'neutral'}>
-                      未命中规则（{testResult.blockedByStrictMode ? '严格模式 403 拦截' : '默认透传'}）
+                      未命中规则（
+                      {testResult.blockedByStrictMode ? '严格模式 403 拦截' : '默认透传'}）
                     </SentryBadge>
                   )}
                   {testResult.targetProfileName && (
-                    <SentryBadge tone='promotion'>目标档案：{testResult.targetProfileName}</SentryBadge>
+                    <SentryBadge tone='promotion'>
+                      目标档案：{testResult.targetProfileName}
+                    </SentryBadge>
                   )}
                   {testResult.willCaptureProfile && (
                     <SentryBadge tone='success'>将触发自动学习</SentryBadge>
                   )}
-                  {testResult.modelBefore && testResult.modelAfter && testResult.modelBefore !== testResult.modelAfter && (
-                    <SentryBadge tone='promotion' className='font-mono-tabular'>
-                      Model: {testResult.modelBefore} → {testResult.modelAfter}
-                    </SentryBadge>
-                  )}
+                  {testResult.modelBefore &&
+                    testResult.modelAfter &&
+                    testResult.modelBefore !== testResult.modelAfter && (
+                      <SentryBadge tone='promotion' className='font-mono-tabular'>
+                        Model: {testResult.modelBefore} → {testResult.modelAfter}
+                      </SentryBadge>
+                    )}
                 </div>
 
-                <div className='space-y-1 rounded border border-border bg-background/80 p-2 font-mono-tabular text-[11px]'>
+                <div className='font-mono-tabular space-y-1 rounded border border-border bg-background/80 p-2 text-[11px]'>
                   {testResult.headerChanges.map((item) => (
-                    <div key={item.name} className='flex flex-col gap-0.5 border-b border-border/50 py-1 last:border-b-0'>
+                    <div
+                      key={item.name}
+                      className='flex flex-col gap-0.5 border-b border-border/50 py-1 last:border-b-0'
+                    >
                       <div className='flex items-center gap-2'>
                         <span className='font-semibold text-foreground'>{item.name}</span>
                         <SentryBadge
@@ -1293,7 +1334,9 @@ function ClientsPage() {
                           <div className='text-success-content'>+ {item.after}</div>
                         </div>
                       ) : (
-                        <div className='pl-2 text-muted-foreground'>{item.after ?? item.before}</div>
+                        <div className='pl-2 text-muted-foreground'>
+                          {item.after ?? item.before}
+                        </div>
                       )}
                     </div>
                   ))}

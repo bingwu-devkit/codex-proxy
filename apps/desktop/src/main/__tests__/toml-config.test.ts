@@ -4,10 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { CodexConfigManager } from '../codex/config-manager.ts';
-import {
-  inspectCodexTomlContent,
-  replaceProviderBaseUrlLossless
-} from '../codex/toml-rewriter.ts';
+import { inspectCodexTomlContent, replaceProviderBaseUrlLossless } from '../codex/toml-rewriter.ts';
 import { AppStore } from '../storage/store.ts';
 
 function createTempDir(prefix: string): string {
@@ -30,18 +27,12 @@ describe('TOML inspection and lossless base_url replacement', () => {
       ''
     ].join('\r\n');
 
-    const replaced = replaceProviderBaseUrlLossless(
-      original,
-      'relay',
-      'http://127.0.0.1:8787'
-    );
+    const replaced = replaceProviderBaseUrlLossless(original, 'relay', 'http://127.0.0.1:8787');
 
     assert.ok(replaced.includes('\r\n'), 'CRLF line endings must be preserved');
     assert.ok(replaced.includes('# Top level comment'));
     assert.ok(replaced.includes('base_url = "https://other.example.com/v1" # untouched'));
-    assert.ok(
-      replaced.includes('  base_url = "http://127.0.0.1:8787"  # keep this comment')
-    );
+    assert.ok(replaced.includes('  base_url = "http://127.0.0.1:8787"  # keep this comment'));
 
     const parsed = inspectCodexTomlContent(replaced);
     assert.equal(parsed.valid, true);

@@ -1,4 +1,8 @@
-import http, { type ClientRequest, type IncomingMessage, type OutgoingHttpHeaders } from 'node:http';
+import http, {
+  type ClientRequest,
+  type IncomingMessage,
+  type OutgoingHttpHeaders
+} from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
 import tls from 'node:tls';
@@ -216,8 +220,8 @@ export async function createOutboundHttpRequest(
     });
 
     const singleUseAgent = new https.Agent({ keepAlive: false });
-    (singleUseAgent as unknown as { createConnection: () => tls.TLSSocket }).createConnection = () =>
-      tlsSocket;
+    (singleUseAgent as unknown as { createConnection: () => tls.TLSSocket }).createConnection =
+      () => tlsSocket;
 
     req = https.request(
       {

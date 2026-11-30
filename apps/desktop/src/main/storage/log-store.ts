@@ -14,7 +14,10 @@ import { buildMaskedCurlCommand, normalizeAndRedactHeaders } from '../utils/reda
 
 export const BODY_TRUNCATE_BYTES = 256 * 1024; // 256 KB
 
-export function truncateBodyBuffer(buffer: Buffer, maxBytes = BODY_TRUNCATE_BYTES): {
+export function truncateBodyBuffer(
+  buffer: Buffer,
+  maxBytes = BODY_TRUNCATE_BYTES
+): {
   text: string;
   truncated: boolean;
 } {
@@ -147,7 +150,9 @@ export class LogStore {
           const entry = JSON.parse(trimmed) as LogEntryDetail;
           if (entry && typeof entry.id === 'string') {
             // Re-enforce redaction on load for defense in depth
-            entry.requestHeadersBefore = normalizeAndRedactHeaders(entry.requestHeadersBefore ?? {});
+            entry.requestHeadersBefore = normalizeAndRedactHeaders(
+              entry.requestHeadersBefore ?? {}
+            );
             entry.requestHeadersAfter = normalizeAndRedactHeaders(entry.requestHeadersAfter ?? {});
             entry.responseHeaders = normalizeAndRedactHeaders(entry.responseHeaders ?? {});
             map.set(entry.id, entry);
@@ -281,7 +286,10 @@ export class LogStore {
         if (statusGroup === '2xx' && !(code !== null && code >= 200 && code < 300)) return false;
         if (statusGroup === '4xx' && !(code !== null && code >= 400 && code < 500)) return false;
         if (statusGroup === '5xx' && !(code !== null && code >= 500)) return false;
-        if (statusGroup === 'error' && !(entry.status === 'error' || (code !== null && code >= 400))) {
+        if (
+          statusGroup === 'error' &&
+          !(entry.status === 'error' || (code !== null && code >= 400))
+        ) {
           return false;
         }
       }
@@ -378,8 +386,10 @@ export class LogStore {
     let todayError = 0;
 
     for (const entry of this.entries) {
-      const isSuccess = entry.statusCode !== null && entry.statusCode >= 200 && entry.statusCode < 300;
-      const isError = entry.status === 'error' || (entry.statusCode !== null && entry.statusCode >= 400);
+      const isSuccess =
+        entry.statusCode !== null && entry.statusCode >= 200 && entry.statusCode < 300;
+      const isError =
+        entry.status === 'error' || (entry.statusCode !== null && entry.statusCode >= 400);
       const isRewritten = entry.action === 'rewritten';
 
       if (entry.timestamp >= this.sessionStartedAt) {

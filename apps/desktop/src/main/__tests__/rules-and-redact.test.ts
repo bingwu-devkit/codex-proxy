@@ -53,7 +53,8 @@ describe('Rules engine, regex safety, and profile rewriting', () => {
     const cliTuiHit = matchClientRule(
       {
         originator: 'codex-tui',
-        'user-agent': 'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
+        'user-agent':
+          'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
       },
       rules
     );
@@ -80,7 +81,8 @@ describe('Rules engine, regex safety, and profile rewriting', () => {
     const rewrittenCliDefault = applyProfileHeaders(
       {
         originator: 'air-plugin:pycharm',
-        'user-agent': 'air-plugin:pycharm/0.172.0 (Windows 10.0.26300; x86_64) unknown (air-plugin:pycharm; 263.7307)'
+        'user-agent':
+          'air-plugin:pycharm/0.172.0 (Windows 10.0.26300; x86_64) unknown (air-plugin:pycharm; 263.7307)'
       },
       cliProfile
     );

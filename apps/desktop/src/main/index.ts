@@ -330,8 +330,7 @@ if (!gotSingleInstanceLock) {
     });
     trayManager.init(proxyEngine.getStatus(), configManager.inspect());
 
-    const launchedMinimized =
-      process.argv.includes('--minimized') || settings.startMinimizedToTray;
+    const launchedMinimized = process.argv.includes('--minimized') || settings.startMinimizedToTray;
     createWindow(launchedMinimized);
 
     app.on('activate', () => {

@@ -69,8 +69,12 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
           'content-type': 'text/event-stream',
           'x-request-id': 'req_sse_001'
         });
-        res.write('event: response.created\ndata: {"response":{"model":"gpt-5-codex","status":"in_progress"}}\n\n');
-        res.write('event: response.completed\ndata: {"response":{"model":"gpt-5-codex","status":"completed"}}\n\n');
+        res.write(
+          'event: response.created\ndata: {"response":{"model":"gpt-5-codex","status":"in_progress"}}\n\n'
+        );
+        res.write(
+          'event: response.completed\ndata: {"response":{"model":"gpt-5-codex","status":"completed"}}\n\n'
+        );
         res.end('data: [DONE]\n\n');
         return;
       }
@@ -121,7 +125,8 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
         path: '/v1/models',
         headers: {
           originator: 'Codex Desktop',
-          'user-agent': 'Codex Desktop/0.199.0 (Windows 11; x86_64) unknown (Codex Desktop; 26.999)',
+          'user-agent':
+            'Codex Desktop/0.199.0 (Windows 11; x86_64) unknown (Codex Desktop; 26.999)',
           version: '0.199.0',
           'openai-beta': 'codex-responses=v2',
           authorization: 'Bearer top-secret-token'
@@ -161,11 +166,15 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
         path: '/v1/models',
         headers: {
           originator: 'codex-tui',
-          'user-agent': 'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
+          'user-agent':
+            'codex-tui/0.172.0 (Windows 10.0.26300; x86_64) vscode/1.148.0 (codex-tui; 0.170.0)'
         }
       });
       assert.equal(cliResp.statusCode, 200);
-      assert.equal(store.getProfileById(BUILTIN_PROFILE_CODEX_CLI_ID)?.learned.originator, 'codex-tui');
+      assert.equal(
+        store.getProfileById(BUILTIN_PROFILE_CODEX_CLI_ID)?.learned.originator,
+        'codex-tui'
+      );
 
       store.saveRule({
         ...store.listRules().find((r) => r.id === BUILTIN_RULE_JETBRAINS_ID)!,

@@ -22,10 +22,7 @@ import {
 } from '@codex-proxy/contracts/rules';
 import { appSettingsUpdateSchema } from '@codex-proxy/contracts/settings';
 import { z } from 'zod';
-import {
-  type CodexConfigManager,
-  getDefaultCodexConfigPath
-} from './codex/config-manager';
+import { type CodexConfigManager, getDefaultCodexConfigPath } from './codex/config-manager';
 import { resolveElectronSystemProxy } from './network/system-proxy';
 import { testUpstreamConnectivity } from './proxy/outbound-transport';
 import {
@@ -209,14 +206,18 @@ export function registerIpcHandlers(
     services.syncTray();
     return status;
   });
-  handle(ipcChannels.codexConfig.resolveConflict, codexResolveConflictInputSchema, async (input) => {
-    const status = configManager.resolveConflict(input);
-    proxyEngine.setPendingPortSync(false);
-    proxyEngine.setLastConnectivityCheck(null);
-    await maybeAutoStartWhenReady();
-    services.syncTray();
-    return status;
-  });
+  handle(
+    ipcChannels.codexConfig.resolveConflict,
+    codexResolveConflictInputSchema,
+    async (input) => {
+      const status = configManager.resolveConflict(input);
+      proxyEngine.setPendingPortSync(false);
+      proxyEngine.setLastConnectivityCheck(null);
+      await maybeAutoStartWhenReady();
+      services.syncTray();
+      return status;
+    }
+  );
   handle(ipcChannels.codexConfig.listBackups, optionalSchema, () => configManager.listBackups());
   handle(ipcChannels.codexConfig.rollbackBackup, codexBackupIdSchema, async (id) => {
     const status = configManager.rollbackBackup(id);
@@ -276,7 +277,10 @@ export function registerIpcHandlers(
 
     const next = store.updateSettings(patch);
 
-    if (patch.logRetentionLimit !== undefined && patch.logRetentionLimit !== prev.logRetentionLimit) {
+    if (
+      patch.logRetentionLimit !== undefined &&
+      patch.logRetentionLimit !== prev.logRetentionLimit
+    ) {
       logStore.setRetentionLimit(next.logRetentionLimit);
     }
 
@@ -360,9 +364,7 @@ export function registerIpcHandlers(
         { name: '所有文件', extensions: ['*'] }
       ]
     };
-    const result = win
-      ? await dialog.showOpenDialog(win, opts)
-      : await dialog.showOpenDialog(opts);
+    const result = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
     if (result.canceled || result.filePaths.length === 0) return null;
     return result.filePaths[0];
   });

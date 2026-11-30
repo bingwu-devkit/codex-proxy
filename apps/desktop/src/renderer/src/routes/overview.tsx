@@ -306,12 +306,7 @@ function OverviewPage() {
               <span className='flex items-center gap-1'>
                 <span className='size-2 rounded-xs bg-danger-vibrant' /> 5xx / 网络异常
               </span>
-              <Button
-                variant='ghost'
-                size='xs'
-                render={<Link to='/logs' />}
-                className='text-info'
-              >
+              <Button variant='ghost' size='xs' render={<Link to='/logs' />} className='text-info'>
                 查看完整日志
                 <IconArrowRight className='size-3' />
               </Button>
@@ -444,11 +439,7 @@ function OverviewPage() {
                 <div className='flex items-center gap-2'>
                   <StatusDot
                     tone={
-                      proxy?.state === 'error'
-                        ? 'danger'
-                        : proxy?.running
-                          ? 'success'
-                          : 'neutral'
+                      proxy?.state === 'error' ? 'danger' : proxy?.running ? 'success' : 'neutral'
                     }
                     pulse={Boolean(proxy?.running)}
                   />
@@ -456,11 +447,7 @@ function OverviewPage() {
                 </div>
                 <SentryBadge
                   tone={
-                    proxy?.running
-                      ? 'success'
-                      : proxy?.state === 'error'
-                        ? 'danger'
-                        : 'neutral'
+                    proxy?.running ? 'success' : proxy?.state === 'error' ? 'danger' : 'neutral'
                   }
                 >
                   {proxy?.running
@@ -480,7 +467,7 @@ function OverviewPage() {
                     <button
                       type='button'
                       onClick={copyListenUrl}
-                      className='inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono-tabular text-xs font-medium text-foreground hover:bg-accent'
+                      className='font-mono-tabular inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium text-foreground hover:bg-accent'
                       title='点击复制监听地址'
                     >
                       {proxy?.listenUrl ?? 'http://127.0.0.1:8787'}
@@ -501,7 +488,7 @@ function OverviewPage() {
                   <span className='shrink-0 text-[11px] text-muted-foreground'>转发目标</span>
                   {proxy?.targetBaseUrl ? (
                     <span
-                      className='truncate font-mono-tabular text-[11px] font-medium text-foreground'
+                      className='font-mono-tabular truncate text-[11px] font-medium text-foreground'
                       title={proxy.targetBaseUrl}
                     >
                       {proxy.targetBaseUrl}
@@ -524,7 +511,11 @@ function OverviewPage() {
                             : 'danger'
                         }
                       >
-                        {lastCheck.statusCode ? `HTTP ${lastCheck.statusCode}` : lastCheck.ok ? '可达' : '失败'}
+                        {lastCheck.statusCode
+                          ? `HTTP ${lastCheck.statusCode}`
+                          : lastCheck.ok
+                            ? '可达'
+                            : '失败'}
                       </SentryBadge>
                       {lastCheck.latencyMs !== null && (
                         <span className='font-mono-tabular text-[11px] text-muted-foreground'>
@@ -589,7 +580,8 @@ function OverviewPage() {
                       {codex.missingReason ?? '未检测到有效的 Codex 配置'}
                     </div>
                     <p className='text-[11px] leading-relaxed text-muted-foreground'>
-                      Codex Proxy 不会自动初始化 Codex 配置，请先在 Codex 中完成模型服务商与 base_url 配置后再刷新检测。
+                      Codex Proxy 不会自动初始化 Codex 配置，请先在 Codex 中完成模型服务商与
+                      base_url 配置后再刷新检测。
                     </p>
                   </div>
                 ) : (
@@ -605,18 +597,18 @@ function OverviewPage() {
                         {codex?.state === 'TakenOver' ? '原始 base_url' : '当前 base_url'}
                       </span>
                       <span
-                        className='truncate font-mono-tabular text-[11px] text-foreground'
+                        className='font-mono-tabular truncate text-[11px] text-foreground'
                         title={codex?.originalBaseUrl ?? codex?.currentBaseUrl ?? ''}
                       >
                         {codex?.state === 'TakenOver'
                           ? codex.originalBaseUrl
-                          : codex?.currentBaseUrl ?? '—'}
+                          : (codex?.currentBaseUrl ?? '—')}
                       </span>
                     </div>
                     {codex?.state === 'TakenOver' && (
                       <div className='flex items-center justify-between gap-2'>
                         <span className='shrink-0 text-[11px] text-muted-foreground'>接管指向</span>
-                        <span className='truncate font-mono-tabular text-[11px] text-success-content'>
+                        <span className='font-mono-tabular truncate text-[11px] text-success-content'>
                           {codex.currentBaseUrl}
                         </span>
                       </div>
@@ -756,11 +748,11 @@ function OverviewPage() {
                         <SentryBadge tone={sourceTone}>{sourceLabel}</SentryBadge>
                       </div>
                       <div className='flex items-center justify-between gap-2 text-[11px]'>
-                        <span className='truncate font-mono-tabular text-foreground'>
+                        <span className='font-mono-tabular truncate text-foreground'>
                           {preview?.originator ?? profile.defaultOriginator} · v
                           {preview?.version ?? profile.defaultVersion}
                         </span>
-                        <span className='shrink-0 font-mono-tabular text-[10px] text-muted-foreground'>
+                        <span className='font-mono-tabular shrink-0 text-[10px] text-muted-foreground'>
                           {formatDateTime(preview?.capturedAt ?? null)}
                         </span>
                       </div>
@@ -770,7 +762,8 @@ function OverviewPage() {
               </div>
 
               <p className='text-[11px] text-muted-foreground'>
-                在 Codex App 或终端 Codex CLI 中发送一条消息经过代理，即可自动学习对应客户端最新请求头。
+                在 Codex App 或终端 Codex CLI
+                中发送一条消息经过代理，即可自动学习对应客户端最新请求头。
               </p>
             </div>
 
@@ -818,7 +811,8 @@ function OverviewPage() {
             <div className='flex flex-col items-center justify-center py-10 text-center'>
               <p className='text-xs font-medium text-foreground'>暂无转发请求记录</p>
               <p className='mt-1 text-[11px] text-muted-foreground'>
-                启动代理并接管 config.toml 后，来自 JetBrains IDE、Codex App 或 Codex CLI 的请求会实时出现在这里。
+                启动代理并接管 config.toml 后，来自 JetBrains IDE、Codex App 或 Codex CLI
+                的请求会实时出现在这里。
               </p>
             </div>
           ) : (
@@ -838,18 +832,16 @@ function OverviewPage() {
                   {recentLogs.items.map((item) => (
                     <tr
                       key={item.id}
-                      onClick={() =>
-                        void navigate({ to: '/logs', search: { selected: item.id } })
-                      }
+                      onClick={() => void navigate({ to: '/logs', search: { selected: item.id } })}
                       className='cursor-pointer transition-colors hover:bg-accent/50'
                     >
-                      <td className='px-3 py-2 font-mono-tabular whitespace-nowrap text-muted-foreground'>
+                      <td className='font-mono-tabular px-3 py-2 whitespace-nowrap text-muted-foreground'>
                         {formatShortTime(item.timestamp)}
                       </td>
                       <td className='max-w-xs px-3 py-2'>
                         <div className='flex items-center gap-1.5'>
                           <MethodBadge method={item.method} />
-                          <span className='truncate font-mono-tabular text-foreground'>
+                          <span className='font-mono-tabular truncate text-foreground'>
                             {item.path}
                           </span>
                           {item.isSse && <SentryBadge tone='promotion'>SSE</SentryBadge>}
@@ -864,7 +856,7 @@ function OverviewPage() {
                       <td className='px-3 py-2'>
                         <StatusCodeBadge code={item.statusCode} status={item.status} />
                       </td>
-                      <td className='px-3 py-2 text-right font-mono-tabular whitespace-nowrap text-muted-foreground'>
+                      <td className='font-mono-tabular px-3 py-2 text-right whitespace-nowrap text-muted-foreground'>
                         {item.durationMs !== null ? `${item.durationMs} ms` : '—'}
                       </td>
                     </tr>

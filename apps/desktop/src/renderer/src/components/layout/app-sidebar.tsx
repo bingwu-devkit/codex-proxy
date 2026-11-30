@@ -15,11 +15,7 @@ import {
 } from '@/components/ui/sidebar';
 import { StatusDot } from '@/components/sentry/status-primitives';
 import { APP_NAV_ITEMS } from '@/config/nav-config';
-import {
-  useCodexConfigStatus,
-  useDiscoveredClients,
-  useProxyStatus
-} from '@/lib/desktop-queries';
+import { useCodexConfigStatus, useDiscoveredClients, useProxyStatus } from '@/lib/desktop-queries';
 
 const itemClass =
   'h-8 rounded-md text-[13px] text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground data-active:bg-sidebar-accent data-active:font-semibold data-active:text-sidebar-accent-foreground data-active:border data-active:border-primary/25 [&>svg]:size-4 [&>svg]:text-muted-foreground data-active:[&>svg:first-child]:text-primary';
@@ -34,8 +30,7 @@ export default function AppSidebar() {
 
   const discoveredCount = discovered?.length ?? 0;
   const hasConfigWarning =
-    codex?.state === 'ExternalModified' ||
-    (!proxy?.running && codex?.state === 'TakenOver');
+    codex?.state === 'ExternalModified' || (!proxy?.running && codex?.state === 'TakenOver');
 
   const proxyDotTone =
     proxy?.state === 'error'
@@ -55,7 +50,7 @@ export default function AppSidebar() {
           <SidebarMenuItem>
             <SidebarMenuButton
               size='lg'
-              className='h-9 hover:bg-sidebar-accent/60 group-data-[collapsible=icon]:justify-center'
+              className='h-9 group-data-[collapsible=icon]:justify-center hover:bg-sidebar-accent/60'
               render={<Link to='/overview' aria-label='Codex Proxy 控制台' />}
             >
               <CodexProxyLogo compact className='size-7! shrink-0' />
@@ -63,7 +58,7 @@ export default function AppSidebar() {
                 <span className='truncate text-[13px] font-semibold tracking-tight text-foreground'>
                   Codex Proxy
                 </span>
-                <span className='truncate font-mono-tabular text-[10px] text-muted-foreground'>
+                <span className='font-mono-tabular truncate text-[10px] text-muted-foreground'>
                   本地转发控制台
                 </span>
               </div>
@@ -93,7 +88,7 @@ export default function AppSidebar() {
                     <span>{item.title}</span>
                   </SidebarMenuButton>
                   {item.to === '/clients' && discoveredCount > 0 && (
-                    <SidebarMenuBadge className='rounded bg-[var(--scraps-badge-promotion-bg)] px-1.5 font-mono-tabular text-[10px] font-semibold text-promotion-strong'>
+                    <SidebarMenuBadge className='font-mono-tabular rounded bg-[var(--scraps-badge-promotion-bg)] px-1.5 text-[10px] font-semibold text-promotion-strong'>
                       {discoveredCount}
                     </SidebarMenuBadge>
                   )}
@@ -115,7 +110,11 @@ export default function AppSidebar() {
           <div className='min-w-0 flex-1 group-data-[collapsible=icon]:hidden'>
             <div className='flex items-center justify-between gap-1 text-[11px] font-medium text-foreground'>
               <span className='truncate'>
-                {proxy?.running ? '代理运行中' : proxy?.state === 'error' ? '端口异常' : '代理已停止'}
+                {proxy?.running
+                  ? '代理运行中'
+                  : proxy?.state === 'error'
+                    ? '端口异常'
+                    : '代理已停止'}
               </span>
               <span className='shrink-0 text-[10px] text-muted-foreground'>
                 {codex?.state === 'TakenOver'
@@ -127,7 +126,7 @@ export default function AppSidebar() {
                       : '未配置'}
               </span>
             </div>
-            <div className='truncate font-mono-tabular text-[10px] text-muted-foreground'>
+            <div className='font-mono-tabular truncate text-[10px] text-muted-foreground'>
               {proxy ? `${proxy.host}:${proxy.port}` : '127.0.0.1:8787'}
             </div>
           </div>

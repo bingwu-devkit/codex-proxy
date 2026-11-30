@@ -238,7 +238,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   value={host}
                   onChange={(e) => setHost(e.target.value)}
                   placeholder='127.0.0.1'
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
               <div className='space-y-1.5 sm:col-span-4'>
@@ -252,7 +252,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   max={65535}
                   value={port}
                   onChange={(e) => setPort(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
               <div className='flex items-end sm:col-span-3'>
@@ -274,7 +274,8 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                     端口变更时自动同步已接管的 config.toml
                   </div>
                   <div className='text-[11px] text-muted-foreground'>
-                    开启后，修改监听端口并重启代理成功时会自动更新已接管的 base_url（保留原始备份；遇外部冲突自动中止）
+                    开启后，修改监听端口并重启代理成功时会自动更新已接管的
+                    base_url（保留原始备份；遇外部冲突自动中止）
                   </div>
                 </div>
                 <Switch
@@ -336,7 +337,8 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   {codex?.isCustomPath && <SentryBadge tone='promotion'>自定义路径</SentryBadge>}
                 </div>
                 <p className='text-[11px] text-muted-foreground'>
-                  转发目标完全跟随你本机 Codex 的 config.toml；仅备份并无损改写 [model_providers.*].base_url，不修改其他配置项
+                  转发目标完全跟随你本机 Codex 的 config.toml；仅备份并无损改写
+                  [model_providers.*].base_url，不修改其他配置项
                 </p>
               </div>
             </div>
@@ -344,7 +346,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
 
           <div className='space-y-4 p-4'>
             <div className='flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/70 px-3 py-2.5'>
-              <span className='truncate font-mono-tabular text-xs text-foreground'>
+              <span className='font-mono-tabular truncate text-xs text-foreground'>
                 {codex?.configPath ?? '~/.codex/config.toml'}
               </span>
               <div className='flex flex-wrap items-center gap-1.5'>
@@ -357,11 +359,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   更换路径
                 </Button>
                 {codex?.isCustomPath && (
-                  <Button
-                    size='xs'
-                    variant='outline'
-                    onClick={() => resetPathMutation.mutate()}
-                  >
+                  <Button size='xs' variant='outline' onClick={() => resetPathMutation.mutate()}>
                     恢复默认
                   </Button>
                 )}
@@ -399,7 +397,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   <tbody className='divide-y divide-border/60'>
                     {codex.providers.map((p) => (
                       <tr key={p.name}>
-                        <td className='px-3 py-2 font-mono-tabular font-medium text-foreground'>
+                        <td className='font-mono-tabular px-3 py-2 font-medium text-foreground'>
                           {p.name}
                           {p.isCurrent && (
                             <SentryBadge tone='accent' className='ml-2'>
@@ -407,7 +405,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                             </SentryBadge>
                           )}
                         </td>
-                        <td className='px-3 py-2 font-mono-tabular text-[11px] text-muted-foreground'>
+                        <td className='font-mono-tabular px-3 py-2 text-[11px] text-muted-foreground'>
                           {p.baseUrl ?? '（未配置 base_url）'}
                         </td>
                         <td className='px-3 py-2 text-right'>
@@ -449,14 +447,14 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   <tbody className='divide-y divide-border/60'>
                     {backups.map((snap) => (
                       <tr key={snap.id} className='hover:bg-accent/40'>
-                        <td className='px-3 py-2 font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
+                        <td className='font-mono-tabular px-3 py-2 text-[11px] whitespace-nowrap text-muted-foreground'>
                           {formatDateTime(snap.createdAt)}
                         </td>
                         <td className='px-3 py-2'>
                           <span className='font-mono-tabular font-medium text-foreground'>
                             [{snap.providerName}]
                           </span>
-                          <span className='ml-2 font-mono-tabular text-[11px] text-muted-foreground'>
+                          <span className='font-mono-tabular ml-2 text-[11px] text-muted-foreground'>
                             {snap.originalBaseUrl}
                           </span>
                         </td>
@@ -557,7 +555,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   max={180}
                   value={connectTimeoutSec}
                   onChange={(e) => setConnectTimeoutSec(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
             </div>
@@ -572,7 +570,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   value={customProxyUrl}
                   onChange={(e) => setCustomProxyUrl(e.target.value)}
                   placeholder='http://127.0.0.1:7890'
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
             )}
@@ -615,7 +613,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   step={100}
                   value={logRetentionLimit}
                   onChange={(e) => setLogRetentionLimit(e.target.value)}
-                  className='sentry-debossed h-8 font-mono-tabular text-xs'
+                  className='sentry-debossed font-mono-tabular h-8 text-xs'
                 />
               </div>
               <div className='flex items-end sm:col-span-3'>
@@ -651,7 +649,8 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   {settings.recordBodyEnabled && <SentryBadge tone='promotion'>已开启</SentryBadge>}
                 </div>
                 <div className='text-[11px] text-muted-foreground'>
-                  单条 Body 超过 256 KB 自动截断，SSE 流仅提取关键事件与首尾预览。日常使用建议关闭以保持零内存开销。
+                  单条 Body 超过 256 KB 自动截断，SSE
+                  流仅提取关键事件与首尾预览。日常使用建议关闭以保持零内存开销。
                 </div>
               </div>
               <Switch
@@ -661,7 +660,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
             </div>
 
             {paths && (
-              <div className='rounded-md border border-border/70 bg-secondary/40 px-3 py-2 font-mono-tabular text-[11px] text-muted-foreground'>
+              <div className='font-mono-tabular rounded-md border border-border/70 bg-secondary/40 px-3 py-2 text-[11px] text-muted-foreground'>
                 数据目录：{paths.userDataDir}
               </div>
             )}
@@ -781,7 +780,9 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
             <div className='divide-y divide-border/70 rounded-md border border-border bg-background/60'>
               <div className='flex items-center justify-between gap-4 px-3.5 py-3'>
                 <div>
-                  <div className='text-xs font-medium text-foreground'>打开应用时自动启动代理服务</div>
+                  <div className='text-xs font-medium text-foreground'>
+                    打开应用时自动启动代理服务
+                  </div>
                   <div className='text-[11px] text-muted-foreground'>
                     检测到有效的 config.toml 目标 base_url 时自动监听本地端口
                   </div>
@@ -807,7 +808,9 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
 
               <div className='flex items-center justify-between gap-4 px-3.5 py-3'>
                 <div>
-                  <div className='text-xs font-medium text-foreground'>启动时静默最小化到系统托盘</div>
+                  <div className='text-xs font-medium text-foreground'>
+                    启动时静默最小化到系统托盘
+                  </div>
                   <div className='text-[11px] text-muted-foreground'>
                     启动后不弹出主窗口，直接在托盘后台静默服务
                   </div>
@@ -836,7 +839,8 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               确认还原 base_url？
             </AlertDialogTitle>
             <AlertDialogDescription>
-              仅无损替换目标区块中的 base_url 这一行，不会改动文件中其他 provider、模型、MCP、项目配置或注释。
+              仅无损替换目标区块中的 base_url 这一行，不会改动文件中其他
+              provider、模型、MCP、项目配置或注释。
             </AlertDialogDescription>
           </AlertDialogHeader>
           {rollbackTarget && (
@@ -849,14 +853,14 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               </div>
               <div className='flex items-start justify-between gap-2 border-t border-border/60 pt-2'>
                 <span className='shrink-0 text-muted-foreground'>当前 base_url</span>
-                <span className='break-all text-right font-mono-tabular text-[11px] text-muted-foreground'>
+                <span className='font-mono-tabular text-right text-[11px] break-all text-muted-foreground'>
                   {codex?.providers.find((p) => p.name === rollbackTarget.providerName)?.baseUrl ??
                     '（当前 config.toml 中未找到该区块）'}
                 </span>
               </div>
               <div className='flex items-start justify-between gap-2 border-t border-border/60 pt-2'>
                 <span className='shrink-0 text-muted-foreground'>恢复目标</span>
-                <span className='break-all text-right font-mono-tabular text-[11px] font-medium text-success-content'>
+                <span className='font-mono-tabular text-right text-[11px] font-medium break-all text-success-content'>
                   {rollbackTarget.originalBaseUrl}
                 </span>
               </div>
