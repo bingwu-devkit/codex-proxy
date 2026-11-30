@@ -1,5 +1,5 @@
-import { Link, useLocation } from '@tanstack/react-router';
-import { IconArrowUpRight, IconDownload } from '@tabler/icons-react';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
+import type { UpdateState } from '@codex-proxy/contracts/updater';
 import { CodexProxyLogo } from '@/components/brand/codex-proxy-logo';
 import {
   Sidebar,
@@ -12,38 +12,117 @@ import {
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarRail
+  SidebarRail,
+  useSidebar
 } from '@/components/ui/sidebar';
-import { StatusDot } from '@/components/sentry/status-primitives';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { StatusDot, type StatusTone } from '@/components/sentry/status-primitives';
 import { APP_NAV_ITEMS } from '@/config/nav-config';
 import {
-  useAppInfo,
   useCodexConfigStatus,
   useDiscoveredClients,
   useProxyStatus,
   useUpdateState
 } from '@/lib/desktop-queries';
+import { cn } from '@/lib/utils';
 
 const itemClass =
   'h-8 rounded-md text-[13px] text-sidebar-foreground/80 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground data-active:bg-sidebar-accent data-active:font-semibold data-active:text-sidebar-accent-foreground data-active:border data-active:border-primary/25 [&>svg]:size-4 [&>svg]:text-muted-foreground data-active:[&>svg:first-child]:text-primary';
 
 const railPadding = 'group-data-[collapsible=icon]:px-1';
 
+interface SidebarUpdateBanner {
+  tone: StatusTone;
+  pulse: boolean;
+  label: string;
+  badge: string;
+  tooltip: string;
+  surfaceClass: string;
+  badgeClass: string;
+  progressPercent?: number;
+}
+
+function resolveSidebarUpdateBanner(updateState?: UpdateState): SidebarUpdateBanner | null {
+  if (!updateState) return null;
+
+  const latestVersion = updateState.latestVersion?.trim() || null;
+
+  if (updateState.status === 'downloaded') {
+    return {
+      tone: 'success',
+      pulse: true,
+      label: '更新已就绪',
+      badge: '重启安装',
+      tooltip: latestVersion
+        ? `更新已就绪 v${latestVersion} · 点击前往重启安装`
+        : '更新已就绪 · 点击前往重启安装',
+      surfaceClass: 'border-success/35 bg-[var(--scraps-badge-success-bg)] hover:border-success/60',
+      badgeClass:
+        'rounded bg-[var(--scraps-badge-success-bg)] px-1.5 py-0.25 text-[10px] font-semibold text-success-content'
+    };
+  }
+
+  if (updateState.status === 'downloading') {
+    const percent = Math.max(0, Math.min(100, Math.round(updateState.progress?.percent ?? 0)));
+    return {
+      tone: 'accent',
+      pulse: true,
+      label: '正在下载',
+      badge: `${percent}%`,
+      tooltip: latestVersion
+        ? `正在下载 v${latestVersion}（${percent}%）· 点击查看进度`
+        : `正在下载更新（${percent}%）· 点击查看进度`,
+      surfaceClass: 'border-primary/35 bg-[var(--scraps-badge-accent-bg)] hover:border-primary/60',
+      badgeClass: 'font-mono-tabular text-[10px] font-semibold text-info',
+      progressPercent: percent
+    };
+  }
+
+  if (updateState.status === 'available') {
+    return {
+      tone: 'promotion',
+      pulse: true,
+      label: '发现新版本',
+      badge: latestVersion ? `v${latestVersion}` : '查看',
+      tooltip: latestVersion
+        ? `发现新版本 v${latestVersion} · 点击查看并更新`
+        : '发现新版本 · 点击查看并更新',
+      surfaceClass:
+        'border-promotion/35 bg-[var(--scraps-badge-promotion-bg)] hover:border-promotion/60',
+      badgeClass:
+        'font-mono-tabular rounded bg-[var(--scraps-badge-promotion-bg)] px-1.5 py-0.25 text-[10px] font-semibold text-promotion-strong'
+    };
+  }
+
+  if (updateState.status === 'error' && latestVersion) {
+    return {
+      tone: 'danger',
+      pulse: false,
+      label: '下载失败',
+      badge: '去重试',
+      tooltip: `更新 v${latestVersion} 下载失败 · 点击前往重试`,
+      surfaceClass:
+        'border-destructive/35 bg-[var(--scraps-badge-danger-bg)] hover:border-destructive/60',
+      badgeClass:
+        'rounded bg-[var(--scraps-badge-danger-bg)] px-1.5 py-0.25 text-[10px] font-semibold text-danger-content'
+    };
+  }
+
+  return null;
+}
+
 export default function AppSidebar() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const { isMobile, state: sidebarState } = useSidebar();
   const { data: proxy } = useProxyStatus();
   const { data: codex } = useCodexConfigStatus();
   const { data: discovered } = useDiscoveredClients();
-  const { data: appInfo } = useAppInfo();
   const { data: updateState } = useUpdateState();
 
   const discoveredCount = discovered?.length ?? 0;
   const hasConfigWarning =
     codex?.state === 'ExternalModified' || (!proxy?.running && codex?.state === 'TakenOver');
-
-  const hasAvailableUpdate =
-    updateState?.status === 'available' || updateState?.status === 'downloaded';
-  const isDownloadingUpdate = updateState?.status === 'downloading';
 
   const proxyDotTone =
     proxy?.state === 'error'
@@ -54,18 +133,18 @@ export default function AppSidebar() {
           ? 'success'
           : 'neutral';
 
-  const version = appInfo?.version ?? updateState?.currentVersion;
-  const versionLabel = version ? `v${version}` : '版本信息';
-  const updateTooltip =
-    updateState?.status === 'downloaded' && updateState.latestVersion
-      ? `更新已就绪 v${updateState.latestVersion} · 点击前往重启安装`
-      : updateState?.status === 'available' && updateState.latestVersion
-        ? `发现新版本 v${updateState.latestVersion} · 点击查看并更新`
-        : isDownloadingUpdate
-          ? `正在下载更新（${Math.round(updateState.progress?.percent ?? 0)}%）`
-          : version
-            ? `当前版本 ${versionLabel} · 点击检查更新`
-            : '查看版本与更新';
+  const updateBanner = resolveSidebarUpdateBanner(updateState);
+
+  const openUpdatesSection = () => {
+    void navigate({ to: '/settings', hash: 'about-updates' }).then(() => {
+      requestAnimationFrame(() => {
+        document.getElementById('about-updates')?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start'
+        });
+      });
+    });
+  };
 
   return (
     <Sidebar collapsible='icon' variant='sidebar' className='border-r border-sidebar-border'>
@@ -158,48 +237,58 @@ export default function AppSidebar() {
           </div>
         </div>
 
-        <Link
-          to='/settings'
-          hash='about-updates'
-          title={updateTooltip}
-          aria-label={updateTooltip}
-          className='flex items-center justify-between gap-2 rounded-md border border-border/70 bg-background/50 px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0 hover:border-primary/40 hover:bg-sidebar-accent/70 hover:text-foreground'
-        >
-          <div className='flex min-w-0 items-center gap-1.5'>
-            {hasAvailableUpdate || isDownloadingUpdate ? (
-              <StatusDot
-                tone={updateState?.status === 'downloaded' ? 'success' : 'promotion'}
-                pulse
-              />
-            ) : (
-              <IconDownload className='size-3.5 shrink-0 text-muted-foreground' />
-            )}
-            <span className='font-mono-tabular truncate font-medium text-foreground group-data-[collapsible=icon]:hidden'>
-              {versionLabel}
-            </span>
-          </div>
+        {updateBanner && (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <button
+                  type='button'
+                  aria-label={updateBanner.tooltip}
+                  onClick={openUpdatesSection}
+                />
+              }
+              className={cn(
+                'relative flex w-full cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-md border px-2.5 py-1.5 text-left text-[11px] text-foreground transition-colors group-data-[collapsible=icon]:h-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0',
+                updateBanner.surfaceClass
+              )}
+            >
+              <div className='flex min-w-0 items-center gap-1.5'>
+                <StatusDot tone={updateBanner.tone} pulse={updateBanner.pulse} />
+                <span className='truncate font-medium text-foreground group-data-[collapsible=icon]:hidden'>
+                  {updateBanner.label}
+                </span>
+              </div>
 
-          <div className='flex shrink-0 items-center gap-1 group-data-[collapsible=icon]:hidden'>
-            {updateState?.status === 'downloaded' ? (
-              <span className='rounded bg-[var(--scraps-badge-success-bg)] px-1.5 py-0.25 text-[10px] font-semibold text-success-content'>
-                重启安装
+              <span
+                className={cn(
+                  'shrink-0 group-data-[collapsible=icon]:hidden',
+                  updateBanner.badgeClass
+                )}
+              >
+                {updateBanner.badge}
               </span>
-            ) : updateState?.status === 'available' ? (
-              <span className='rounded bg-[var(--scraps-badge-promotion-bg)] px-1.5 py-0.25 text-[10px] font-semibold text-promotion-strong'>
-                v{updateState.latestVersion}
-              </span>
-            ) : isDownloadingUpdate ? (
-              <span className='font-mono-tabular text-[10px] font-medium text-info'>
-                {Math.round(updateState.progress?.percent ?? 0)}%
-              </span>
-            ) : (
-              <span className='inline-flex items-center gap-0.5 text-[10px] text-muted-foreground'>
-                更新
-                <IconArrowUpRight className='size-3' />
-              </span>
-            )}
-          </div>
-        </Link>
+
+              {typeof updateBanner.progressPercent === 'number' && (
+                <span
+                  aria-hidden='true'
+                  className='pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-primary/15 group-data-[collapsible=icon]:hidden'
+                >
+                  <span
+                    className='block h-full bg-primary transition-[width] duration-200'
+                    style={{ width: `${updateBanner.progressPercent}%` }}
+                  />
+                </span>
+              )}
+            </TooltipTrigger>
+            <TooltipContent
+              side='right'
+              align='center'
+              hidden={sidebarState !== 'collapsed' || isMobile}
+            >
+              {updateBanner.tooltip}
+            </TooltipContent>
+          </Tooltip>
+        )}
       </SidebarFooter>
       <SidebarRail className='hover:after:bg-transparent' />
     </Sidebar>

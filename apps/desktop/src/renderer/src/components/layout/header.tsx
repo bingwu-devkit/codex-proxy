@@ -77,7 +77,10 @@ export default function Header() {
     <header className='flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/80 px-3 backdrop-blur-xs md:px-4'>
       <div className='flex min-w-0 items-center gap-2'>
         <SidebarToggle />
-        <Separator orientation='vertical' className='h-4' />
+        <Separator
+          orientation='vertical'
+          className='mr-0.5 data-vertical:h-4 data-vertical:self-center'
+        />
         <div className='flex min-w-0 items-baseline gap-2.5'>
           <h1 className='truncate text-sm font-semibold tracking-tight text-foreground'>
             {currentNav.title}
