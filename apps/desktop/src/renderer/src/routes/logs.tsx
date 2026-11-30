@@ -145,48 +145,68 @@ function LogInspectorPane({
 
   return (
     <div className='flex h-full flex-col bg-card'>
-      {/* Inspector Header */}
-      <div className='flex items-start justify-between gap-2 border-b border-border px-3.5 py-2.5'>
-        <div className='min-w-0 flex-1 space-y-1'>
-          <div className='flex flex-wrap items-center gap-1.5'>
-            <MethodBadge method={detail.method} />
-            <StatusCodeBadge code={detail.statusCode} status={detail.status} />
-            <ActionBadge action={detail.action} />
-            {detail.isSse && <SentryBadge tone='promotion'>SSE 流</SentryBadge>}
-          </div>
-          <div
+      {/* Band 1 (h-9 = 36px): aligned with left summary strip */}
+      <div className='flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border bg-secondary/40 px-3'>
+        <div className='flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden'>
+          <MethodBadge method={detail.method} />
+          <StatusCodeBadge code={detail.statusCode} status={detail.status} />
+          <span
             className='truncate font-mono-tabular text-xs font-semibold text-foreground'
             title={detail.path}
           >
             {detail.path}
-          </div>
+          </span>
+          <ActionBadge action={detail.action} />
+          {detail.isSse && (
+            <SentryBadge tone='promotion' className='shrink-0 px-1 py-0 text-[10px]'>
+              SSE
+            </SentryBadge>
+          )}
         </div>
 
         <div className='flex shrink-0 items-center gap-1'>
-          <Button size='xs' variant='outline' onClick={() => void copyCurl()}>
+          <Button
+            size='xs'
+            variant='outline'
+            className='h-6 px-2 text-[11px]'
+            onClick={() => void copyCurl()}
+            title='复制脱敏 cURL 命令'
+          >
             <IconCopy className='size-3' />
-            复制脱敏 cURL
+            cURL
           </Button>
           {detail.isUnknownClient && (
-            <Button size='xs' onClick={onCreateRuleFromLog}>
+            <Button size='xs' className='h-6 px-2 text-[11px]' onClick={onCreateRuleFromLog}>
               <IconShieldPlus className='size-3' />
               建规则
             </Button>
           )}
-          <Button size='icon-xs' variant='ghost' onClick={onClose} aria-label='关闭详情'>
+          <Button
+            size='icon-xs'
+            variant='ghost'
+            className='size-6'
+            onClick={onClose}
+            aria-label='关闭详情'
+          >
             <IconX className='size-3.5' />
           </Button>
         </div>
       </div>
 
-      {/* Inspector Tabs */}
+      {/* Band 2 (h-9 = 36px): aligned with left table header */}
       <Tabs defaultValue='overview' className='flex min-h-0 flex-1 flex-col gap-0'>
-        <div className='border-b border-border px-3 py-1.5'>
-          <TabsList className='h-7'>
-            <TabsTrigger value='overview' className='px-2.5 text-xs'>
+        <div className='flex h-9 shrink-0 items-center border-b border-border bg-card px-3'>
+          <TabsList variant='line' className='h-full gap-1 p-0'>
+            <TabsTrigger
+              value='overview'
+              className='h-full rounded-none px-2.5 text-xs after:bottom-0! after:bg-primary!'
+            >
               概览
             </TabsTrigger>
-            <TabsTrigger value='headers' className='gap-1 px-2.5 text-xs'>
+            <TabsTrigger
+              value='headers'
+              className='h-full gap-1 rounded-none px-2.5 text-xs after:bottom-0! after:bg-primary!'
+            >
               Header Diff
               {changedCount > 0 && (
                 <SentryBadge tone='accent' className='px-1 py-0 text-[10px]'>
@@ -194,7 +214,10 @@ function LogInspectorPane({
                 </SentryBadge>
               )}
             </TabsTrigger>
-            <TabsTrigger value='body' className='px-2.5 text-xs'>
+            <TabsTrigger
+              value='body'
+              className='h-full rounded-none px-2.5 text-xs after:bottom-0! after:bg-primary!'
+            >
               请求 / 响应 Body
             </TabsTrigger>
           </TabsList>
@@ -216,9 +239,9 @@ function LogInspectorPane({
                     {detail.targetProfileName ? ` → ${detail.targetProfileName}` : ''}
                   </dd>
                 </div>
-                <div>
+                <div className='min-w-0'>
                   <dt className='text-[11px] text-muted-foreground'>上游 request_id</dt>
-                  <dd className='mt-0.5 font-mono-tabular text-foreground'>
+                  <dd className='mt-0.5 break-all font-mono-tabular text-foreground'>
                     {detail.requestId ?? '—'}
                   </dd>
                 </div>
@@ -705,8 +728,9 @@ function LogsPage() {
         <ResizablePanelGroup orientation='horizontal'>
           <ResizablePanel defaultSize={selectedDetail ? 56 : 100} minSize={38}>
             <div className='flex h-full flex-col overflow-hidden'>
-              <div className='flex items-center justify-between border-b border-border bg-secondary/40 px-3 py-1 text-[11px] text-muted-foreground'>
-                <span>
+              {/* Band 1 (h-9 = 36px): aligned with right inspector header */}
+              <div className='flex h-9 shrink-0 items-center justify-between border-b border-border bg-secondary/40 px-3 text-[11px] text-muted-foreground'>
+                <span className='truncate'>
                   共匹配 <strong className='font-mono-tabular text-foreground'>{logsData?.total ?? 0}</strong>{' '}
                   条记录（键盘 ↑ / ↓ 切换，Esc 收起详情）
                 </span>
@@ -722,19 +746,30 @@ function LogsPage() {
                 </div>
               ) : (
                 <div className='flex-1 overflow-auto'>
-                  <table className='w-full border-collapse text-left text-xs'>
-                    <thead className='sticky top-0 z-10 border-b border-border bg-card text-[11px] font-medium text-muted-foreground'>
+                  <table className='w-full border-separate border-spacing-0 text-left text-xs'>
+                    {/* Band 2 (h-9 = 36px): aligned with right inspector tab bar */}
+                    <thead className='sticky top-0 z-10 bg-card text-[11px] font-medium text-muted-foreground'>
                       <tr>
-                        <th className='px-3 py-2 whitespace-nowrap'>时间</th>
-                        <th className='px-3 py-2'>方法 / 路径</th>
-                        <th className='px-3 py-2'>客户端与命中规则</th>
-                        <th className='px-3 py-2'>动作</th>
-                        <th className='px-3 py-2'>状态</th>
-                        <th className='px-3 py-2 text-right whitespace-nowrap'>TTFB / 总耗时</th>
-                        <th className='hidden px-3 py-2 xl:table-cell'>request_id</th>
+                        <th className='h-9 border-b border-border px-3 py-0 align-middle whitespace-nowrap'>
+                          时间
+                        </th>
+                        <th className='h-9 border-b border-border px-3 py-0 align-middle'>
+                          方法 / 路径
+                        </th>
+                        <th className='h-9 border-b border-border px-3 py-0 align-middle'>
+                          客户端与命中规则
+                        </th>
+                        <th className='h-9 border-b border-border px-3 py-0 align-middle'>动作</th>
+                        <th className='h-9 border-b border-border px-3 py-0 align-middle'>状态</th>
+                        <th className='h-9 border-b border-border px-3 py-0 text-right align-middle whitespace-nowrap'>
+                          TTFB / 总耗时
+                        </th>
+                        <th className='hidden h-9 border-b border-border px-3 py-0 align-middle xl:table-cell'>
+                          request_id
+                        </th>
                       </tr>
                     </thead>
-                    <tbody className='divide-y divide-border/70'>
+                    <tbody>
                       {items.map((row) => {
                         const isSelected = row.id === selectedId;
                         return (
@@ -747,10 +782,10 @@ function LogsPage() {
                                 : 'hover:bg-accent/50'
                             }`}
                           >
-                            <td className='px-3 py-2 font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
+                            <td className='border-b border-border/70 px-3 py-2 font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
                               {formatMsTime(row.timestamp)}
                             </td>
-                            <td className='max-w-[260px] px-3 py-2'>
+                            <td className='max-w-[260px] border-b border-border/70 px-3 py-2'>
                               <div className='flex items-center gap-1.5'>
                                 <MethodBadge method={row.method} />
                                 <span
@@ -766,24 +801,24 @@ function LogsPage() {
                                 )}
                               </div>
                             </td>
-                            <td className='max-w-[200px] px-3 py-2'>
+                            <td className='max-w-[200px] border-b border-border/70 px-3 py-2'>
                               <span className='block truncate text-foreground' title={row.clientLabel}>
                                 {row.clientLabel}
                               </span>
                             </td>
-                            <td className='px-3 py-2 whitespace-nowrap'>
+                            <td className='border-b border-border/70 px-3 py-2 whitespace-nowrap'>
                               <ActionBadge action={row.action} />
                             </td>
-                            <td className='px-3 py-2 whitespace-nowrap'>
+                            <td className='border-b border-border/70 px-3 py-2 whitespace-nowrap'>
                               <StatusCodeBadge code={row.statusCode} status={row.status} />
                             </td>
-                            <td className='px-3 py-2 text-right font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
+                            <td className='border-b border-border/70 px-3 py-2 text-right font-mono-tabular text-[11px] whitespace-nowrap text-muted-foreground'>
                               {row.ttfbMs !== null ? `${row.ttfbMs}ms` : '—'} /{' '}
                               <span className='text-foreground'>
                                 {row.durationMs !== null ? `${row.durationMs}ms` : '—'}
                               </span>
                             </td>
-                            <td className='hidden max-w-[140px] truncate px-3 py-2 font-mono-tabular text-[11px] text-muted-foreground xl:table-cell'>
+                            <td className='hidden max-w-[140px] truncate border-b border-border/70 px-3 py-2 font-mono-tabular text-[11px] text-muted-foreground xl:table-cell'>
                               {row.requestId ?? '—'}
                             </td>
                           </tr>
@@ -798,7 +833,7 @@ function LogsPage() {
 
           {selectedDetail && (
             <>
-              <ResizableHandle withHandle />
+              <ResizableHandle className='transition-colors hover:bg-primary/50' />
               <ResizablePanel defaultSize={44} minSize={30}>
                 <LogInspectorPane
                   detail={selectedDetail}
