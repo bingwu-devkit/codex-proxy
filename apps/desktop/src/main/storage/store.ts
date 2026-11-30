@@ -62,6 +62,11 @@ export function createBuiltInProfiles(now = new Date().toISOString()): Impersona
   ];
 }
 
+const LEGACY_JETBRAINS_ORIGINATOR_REGEX =
+  '^(?:air-plugin(?:[:._-][a-z0-9._-]+)*|jetbrains(?:[:._-][a-z0-9._-]+)*)$';
+const SAFE_JETBRAINS_ORIGINATOR_REGEX =
+  '^(?:air-plugin|jetbrains)(?:[:._-][a-z0-9:._-]+)?$';
+
 export function createBuiltInRuleById(
   id: string,
   now = new Date().toISOString()
@@ -79,7 +84,7 @@ export function createBuiltInRuleById(
           id: 'jb-originator',
           field: 'originator',
           operator: 'regex',
-          value: '^(?:air-plugin(?:[:._-][a-z0-9._-]+)*|jetbrains(?:[:._-][a-z0-9._-]+)*)$'
+          value: SAFE_JETBRAINS_ORIGINATOR_REGEX
         },
         {
           id: 'jb-ua',
@@ -248,18 +253,40 @@ export class AppStore {
 
     const validProfileIds = new Set([BUILTIN_PROFILE_CODEX_APP_ID, BUILTIN_PROFILE_CODEX_CLI_ID]);
     let changed = false;
-    const rules = raw.rules.map((r) => {
-      const next = { ...r };
-      if (next.targetProfileId && !validProfileIds.has(next.targetProfileId)) {
-        next.targetProfileId = BUILTIN_PROFILE_CODEX_APP_ID;
-        changed = true;
-      }
-      if (next.captureProfileId && !validProfileIds.has(next.captureProfileId)) {
-        next.captureProfileId = BUILTIN_PROFILE_CODEX_APP_ID;
-        changed = true;
-      }
-      return next;
-    });
+    const rules = raw.rules
+      .filter((r) => {
+        if (r.id === 'builtin-vscode-codex') {
+          changed = true;
+          return false;
+        }
+        return true;
+      })
+      .map((r) => {
+        const next = { ...r };
+        if (next.targetProfileId && !validProfileIds.has(next.targetProfileId)) {
+          next.targetProfileId = BUILTIN_PROFILE_CODEX_APP_ID;
+          changed = true;
+        }
+        if (next.captureProfileId && !validProfileIds.has(next.captureProfileId)) {
+          next.captureProfileId = BUILTIN_PROFILE_CODEX_APP_ID;
+          changed = true;
+        }
+        if (Array.isArray(next.matchers)) {
+          let matchersChanged = false;
+          const migratedMatchers = next.matchers.map((m) => {
+            if (m.operator === 'regex' && m.value === LEGACY_JETBRAINS_ORIGINATOR_REGEX) {
+              matchersChanged = true;
+              return { ...m, value: SAFE_JETBRAINS_ORIGINATOR_REGEX };
+            }
+            return m;
+          });
+          if (matchersChanged) {
+            next.matchers = migratedMatchers;
+            changed = true;
+          }
+        }
+        return next;
+      });
 
     const now = new Date().toISOString();
     for (const builtInId of [

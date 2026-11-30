@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
   applyProfileHeaders,
   matchClientRule,
+  validateRuleMatchers,
   validateSafeRegex
 } from '../proxy/rules-engine.ts';
 import { createBuiltInProfiles, createBuiltInRules } from '../storage/store.ts';
@@ -15,11 +16,17 @@ import {
 import { joinUpstreamPath, validateUpstreamUrl } from '../utils/url-validation.ts';
 
 describe('Rules engine, regex safety, and profile rewriting', () => {
-  it('blocks ReDoS-prone nested quantifiers and accepts valid patterns', () => {
+  it('blocks ReDoS-prone nested quantifiers and accepts valid patterns including all built-in rules', () => {
     assert.equal(validateSafeRegex('(a+)+$').ok, false);
     assert.equal(validateSafeRegex('(.*)*foo').ok, false);
     assert.equal(validateSafeRegex('[invalid').ok, false);
     assert.equal(validateSafeRegex('^(?:air-plugin|jetbrains)').ok, true);
+    assert.equal(validateSafeRegex('^(?:air-plugin|jetbrains)(?:[:._-][a-z0-9:._-]+)?$').ok, true);
+
+    for (const rule of createBuiltInRules()) {
+      const check = validateRuleMatchers(rule.matchers);
+      assert.equal(check.ok, true, `Built-in rule "${rule.name}" failed validation`);
+    }
   });
 
   it('matches JetBrains IDE, Codex App, and Codex CLI presets including empty-originator fallback', () => {

@@ -21,7 +21,9 @@ const CODEX_APP_UA_FALLBACK_RE = /^(?:Codex Desktop|codex_chatgpt_desktop|codex_
 const CODEX_CLI_UA_FALLBACK_RE = /^(?:codex-tui|codex_cli_rs|codex_cli|codex_exec)\//i;
 
 // Heuristic guard against catastrophic backtracking (ReDoS) in user-defined regexes
-const NESTED_QUANTIFIER_RE = /\([^()]*[+*][^()]*\)[+*?{]|\([^()]*\{[0-9,]+\}[^()]*\)[+*?{]/;
+// Only flags repeating outer quantifiers (+, *, {m,n}) wrapping a group that already contains a quantifier.
+const NESTED_QUANTIFIER_RE =
+  /\([^()]*[+*][^()]*\)(?:[+*]|\{[0-9,]+\})|\([^()]*\{[0-9,]+\}[^()]*\)(?:[+*]|\{[0-9,]+\})/;
 const BACKREFERENCE_RE = /\\[1-9]/;
 
 export function validateSafeRegex(pattern: string): { ok: true; regex: RegExp } | { ok: false; error: string } {
