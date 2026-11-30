@@ -1,6 +1,6 @@
 {
   "name": "@codex-proxy/contracts",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "description": "Shared IPC contracts, Zod schemas, and TypeScript types for Codex Proxy",
   "homepage": "https://github.com/bingwu-devkit/codex-proxy#readme",
   "bugs": {
