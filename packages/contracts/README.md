@@ -14,6 +14,7 @@
 | `@codex-proxy/contracts/codex-config` | Codex 配置接管状态、冲突和备份快照                             |
 | `@codex-proxy/contracts/logs`         | 请求日志摘要与详情、查询和导出结果                             |
 | `@codex-proxy/contracts/settings`     | 桌面端设置及其更新参数                                         |
+| `@codex-proxy/contracts/updater`      | 应用元信息、GitHub 链接与应用内自动更新状态                    |
 | `@codex-proxy/contracts/ipc`          | IPC 请求和事件通道，以及 `window.desktop` 的 `DesktopApi` 类型 |
 
 ## 许可证

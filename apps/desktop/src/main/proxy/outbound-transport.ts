@@ -7,20 +7,40 @@ import https from 'node:https';
 import net from 'node:net';
 import tls from 'node:tls';
 import type { ConnectivityCheck } from '@codex-proxy/contracts/proxy';
-import type { AppSettings } from '@codex-proxy/contracts/settings';
 import { joinUpstreamPath, validateCustomProxyUrl } from '../utils/url-validation';
+
+export const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
+const CONNECTIVITY_PROBE_TIMEOUT_MS = 15_000;
 
 export type SystemProxyResolver = (targetUrl: string) => Promise<string | null>;
 
+function bypassesEnvProxy(target: URL): boolean {
+  const noProxy = process.env.NO_PROXY || process.env.no_proxy || '';
+  const hostname = target.hostname.toLowerCase();
+  const port = target.port || (target.protocol === 'https:' ? '443' : '80');
+
+  return noProxy
+    .toLowerCase()
+    .split(/[,\s]+/)
+    .some((entry) => {
+      if (entry === '*') return true;
+
+      const match = /^(\[[^\]]+\]|[^:]+)(?::(\d+))?$/.exec(entry);
+      if (!match) return false;
+
+      const [, host, bypassPort] = match;
+      if (bypassPort && bypassPort !== port) return false;
+      const domain = host.replace(/^\*?\./, '');
+      return hostname === domain || (host !== domain && hostname.endsWith(`.${domain}`));
+    });
+}
+
 export function resolveEnvProxy(targetUrl: string): string | null {
-  let protocol = 'https:';
-  try {
-    protocol = new URL(targetUrl).protocol;
-  } catch {
-    return null;
-  }
+  const target = URL.parse(targetUrl);
+  if (!target || bypassesEnvProxy(target)) return null;
+
   const envVal =
-    protocol === 'https:'
+    target.protocol === 'https:'
       ? process.env.HTTPS_PROXY ||
         process.env.https_proxy ||
         process.env.HTTP_PROXY ||
@@ -35,19 +55,8 @@ export function resolveEnvProxy(targetUrl: string): string | null {
 
 export async function resolveEffectiveOutboundProxy(
   targetUrl: string,
-  settings: Pick<AppSettings, 'outboundProxyMode' | 'customOutboundProxyUrl'>,
   systemProxyResolver?: SystemProxyResolver
 ): Promise<URL | null> {
-  if (settings.outboundProxyMode === 'direct') {
-    return null;
-  }
-
-  if (settings.outboundProxyMode === 'custom') {
-    const check = validateCustomProxyUrl(settings.customOutboundProxyUrl);
-    return check.ok ? check.parsed : null;
-  }
-
-  // system mode: prefer Electron session.resolveProxy, fallback to env vars
   let resolvedRaw: string | null = null;
   if (systemProxyResolver) {
     try {
@@ -56,6 +65,7 @@ export async function resolveEffectiveOutboundProxy(
       resolvedRaw = null;
     }
   }
+  if (resolvedRaw === 'DIRECT') return null;
   if (!resolvedRaw) {
     resolvedRaw = resolveEnvProxy(targetUrl);
   }
@@ -263,7 +273,6 @@ export async function createOutboundHttpRequest(
 
 export async function testUpstreamConnectivity(
   baseUrl: string,
-  settings: Pick<AppSettings, 'outboundProxyMode' | 'customOutboundProxyUrl' | 'connectTimeoutSec'>,
   systemProxyResolver?: SystemProxyResolver
 ): Promise<ConnectivityCheck> {
   const checkedAt = new Date().toISOString();
@@ -286,12 +295,8 @@ export async function testUpstreamConnectivity(
   }
 
   try {
-    const proxyUrl = await resolveEffectiveOutboundProxy(
-      probeUrl.href,
-      settings,
-      systemProxyResolver
-    );
-    const timeoutMs = Math.min(15_000, settings.connectTimeoutSec * 1000);
+    const proxyUrl = await resolveEffectiveOutboundProxy(probeUrl.href, systemProxyResolver);
+    const timeoutMs = CONNECTIVITY_PROBE_TIMEOUT_MS;
 
     const result = await new Promise<{ statusCode: number }>((resolve, reject) => {
       void createOutboundHttpRequest({

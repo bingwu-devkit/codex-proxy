@@ -8,6 +8,7 @@ import {
 } from '@codex-proxy/contracts/codex-config';
 import {
   ipcChannels,
+  openExternalInputSchema,
   openPathInputSchema,
   type DesktopApi,
   type SystemPathsInfo
@@ -21,6 +22,7 @@ import {
   ruleTestInputSchema
 } from '@codex-proxy/contracts/rules';
 import { appSettingsUpdateSchema } from '@codex-proxy/contracts/settings';
+import type { AppInfo } from '@codex-proxy/contracts/updater';
 import { z } from 'zod';
 import { type CodexConfigManager, getDefaultCodexConfigPath } from './codex/config-manager';
 import { resolveElectronSystemProxy } from './network/system-proxy';
@@ -33,16 +35,19 @@ import {
 import type { ProxyEngine } from './proxy/server';
 import type { LogStore } from './storage/log-store';
 import type { AppStore } from './storage/store';
+import type { AppUpdaterService } from './updater';
 import { atomicWriteFileSync } from './utils/atomic-fs';
-import { validateCustomProxyUrl } from './utils/url-validation';
 
 export interface MainServices {
   dataDir: string;
+  appInfo: AppInfo;
   store: AppStore;
   logStore: LogStore;
   proxyEngine: ProxyEngine;
   configManager: CodexConfigManager;
+  updater: AppUpdaterService;
   getWindow: () => BrowserWindow | null;
+  openExternal: (url: string) => Promise<void>;
   broadcastProfiles: () => void;
   broadcastDiscovered: () => void;
   broadcastCodexState: () => void;
@@ -70,7 +75,7 @@ export function registerIpcHandlers(
     });
   }
 
-  const { store, logStore, proxyEngine, configManager } = services;
+  const { store, logStore, proxyEngine, configManager, updater } = services;
 
   const enrichProfiles = () =>
     store.listProfiles().map((p) => ({
@@ -120,12 +125,7 @@ export function registerIpcHandlers(
       if (!target) {
         throw new Error('当前未检测到有效的 config.toml 目标 base_url，无法执行连通性探测');
       }
-      const settings = store.getSettings();
-      const check = await testUpstreamConnectivity(
-        target.baseUrl,
-        settings,
-        resolveElectronSystemProxy
-      );
+      const check = await testUpstreamConnectivity(target.baseUrl, resolveElectronSystemProxy);
       proxyEngine.setLastConnectivityCheck(check);
       return check;
     }
@@ -262,20 +262,11 @@ export function registerIpcHandlers(
   handle(ipcChannels.settings.get, optionalSchema, () => store.getSettings());
   handle(ipcChannels.settings.update, appSettingsUpdateSchema, async (patch) => {
     const prev = store.getSettings();
-
-    if (
-      patch.outboundProxyMode === 'custom' ||
-      (prev.outboundProxyMode === 'custom' && patch.customOutboundProxyUrl !== undefined)
-    ) {
-      const candidateUrl = patch.customOutboundProxyUrl ?? prev.customOutboundProxyUrl;
-      const mode = patch.outboundProxyMode ?? prev.outboundProxyMode;
-      if (mode === 'custom') {
-        const check = validateCustomProxyUrl(candidateUrl);
-        if (!check.ok) throw new Error(check.error);
-      }
-    }
-
     const next = store.updateSettings(patch);
+
+    if (patch.autoCheckUpdates === false) {
+      updater.cancelStartupCheck();
+    }
 
     if (
       patch.logRetentionLimit !== undefined &&
@@ -352,6 +343,10 @@ export function registerIpcHandlers(
     }
   });
 
+  handle(ipcChannels.system.openExternal, openExternalInputSchema, async ({ url }) => {
+    await services.openExternal(url);
+  });
+
   handle(ipcChannels.system.pickConfigFile, optionalSchema, async () => {
     const win = services.getWindow();
     const defaultDir = path.dirname(configManager.getConfigPath());
@@ -375,4 +370,12 @@ export function registerIpcHandlers(
     logsDir: logStore.getLogsDir(),
     defaultCodexConfigPath: getDefaultCodexConfigPath()
   }));
+
+  handle(ipcChannels.system.getAppInfo, optionalSchema, (): AppInfo => services.appInfo);
+
+  // ---- Updater ----
+  handle(ipcChannels.updater.getState, optionalSchema, () => updater.getState());
+  handle(ipcChannels.updater.checkForUpdates, optionalSchema, () => updater.checkForUpdates());
+  handle(ipcChannels.updater.downloadUpdate, optionalSchema, () => updater.downloadUpdate());
+  handle(ipcChannels.updater.quitAndInstall, optionalSchema, () => updater.quitAndInstall());
 }

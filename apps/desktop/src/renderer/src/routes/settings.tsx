@@ -1,25 +1,30 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, useLocation } from '@tanstack/react-router';
 import {
   IconAlertTriangle,
+  IconBrandGithub,
+  IconBug,
   IconCopy,
   IconDeviceFloppy,
+  IconDownload,
+  IconExternalLink,
   IconFileCode,
   IconFolderOpen,
   IconHistory,
-  IconNetwork,
+  IconInfoCircle,
   IconPalette,
   IconRefresh,
   IconRestore,
+  IconRotateClockwise,
   IconShieldLock,
+  IconTag,
   IconTerminal2
 } from '@tabler/icons-react';
 import type { CodexBackupSnapshot } from '@codex-proxy/contracts/codex-config';
 import type {
   AppSettings,
   CloseBehavior,
-  OutboundProxyMode,
   QuitTakeoverPolicy,
   ThemeMode
 } from '@codex-proxy/contracts/settings';
@@ -37,6 +42,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
 import {
   Select,
   SelectContent,
@@ -53,10 +59,12 @@ import {
 import { useTheme } from '@/components/themes/theme-provider';
 import {
   desktopQueryKeys,
+  useAppInfo,
   useAppSettings,
   useCodexBackups,
   useCodexConfigStatus,
-  useSystemPaths
+  useSystemPaths,
+  useUpdateState
 } from '@/lib/desktop-queries';
 
 export const Route = createFileRoute('/settings')({
@@ -64,11 +72,29 @@ export const Route = createFileRoute('/settings')({
 });
 
 const LOOPBACK_SET = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const FALLBACK_GITHUB_URL = 'https://github.com/bingwu-devkit/codex-proxy';
 
 function formatDateTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   return d.toLocaleString('zh-CN', { hour12: false });
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function openExternalUrl(url: string): void {
+  void window.desktop.system
+    .openExternal({ url })
+    .catch((err) => toast.error(err instanceof Error ? err.message : '打开外部链接失败'));
+}
+
+function copyBackupUrl(url: string): void {
+  void navigator.clipboard.writeText(url).then(() => toast.success(`已复制 ${url}`));
 }
 
 function SettingsPage() {
@@ -84,7 +110,7 @@ function SettingsPage() {
 
   return (
     <SettingsForm
-      key={`${settings.host}:${settings.port}:${settings.customOutboundProxyUrl}:${settings.connectTimeoutSec}:${settings.logRetentionLimit}`}
+      key={`${settings.host}:${settings.port}:${settings.logRetentionLimit}`}
       settings={settings}
     />
   );
@@ -92,18 +118,29 @@ function SettingsPage() {
 
 function SettingsForm({ settings }: { settings: AppSettings }) {
   const queryClient = useQueryClient();
+  const { hash } = useLocation();
   const { setTheme } = useTheme();
   const { data: paths } = useSystemPaths();
+  const { data: appInfo } = useAppInfo();
+  const { data: updateState } = useUpdateState();
   const { data: codex } = useCodexConfigStatus();
   const { data: backups = [] } = useCodexBackups();
 
   const [host, setHost] = useState(settings.host);
   const [port, setPort] = useState(String(settings.port));
-  const [customProxyUrl, setCustomProxyUrl] = useState(settings.customOutboundProxyUrl);
-  const [connectTimeoutSec, setConnectTimeoutSec] = useState(String(settings.connectTimeoutSec));
   const [logRetentionLimit, setLogRetentionLimit] = useState(String(settings.logRetentionLimit));
 
   const [rollbackTarget, setRollbackTarget] = useState<CodexBackupSnapshot | null>(null);
+
+  useEffect(() => {
+    if (!hash) return;
+    const targetId = hash.replace(/^#/, '');
+    if (!targetId) return;
+    const raf = requestAnimationFrame(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [hash]);
 
   const updateMutation = useMutation({
     mutationFn: (patch: Partial<AppSettings>) => window.desktop.settings.update(patch),
@@ -163,9 +200,40 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
     onError: (err) => toast.error(err instanceof Error ? err.message : '还原 base_url 失败')
   });
 
-  const copyBackupUrl = (url: string) => {
-    void navigator.clipboard.writeText(url).then(() => toast.success(`已复制 ${url}`));
-  };
+  const checkUpdatesMutation = useMutation({
+    mutationFn: () => window.desktop.updater.checkForUpdates(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(desktopQueryKeys.updateState, next);
+      if (next.status === 'not-available') {
+        toast.success(`当前已是最新版本（v${next.currentVersion}）`);
+      } else if (next.status === 'error' && next.errorMessage) {
+        toast.error(next.errorMessage);
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '检查更新失败');
+    }
+  });
+
+  const downloadUpdateMutation = useMutation({
+    mutationFn: () => window.desktop.updater.downloadUpdate(),
+    onSuccess: (next) => {
+      queryClient.setQueryData(desktopQueryKeys.updateState, next);
+      if (next.status === 'error' && next.errorMessage) {
+        toast.error(next.errorMessage);
+      }
+    },
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '下载更新失败');
+    }
+  });
+
+  const quitAndInstallMutation = useMutation({
+    mutationFn: () => window.desktop.updater.quitAndInstall(),
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : '重启安装失败');
+    }
+  });
 
   const isNonLoopback = host.trim() !== '' && !LOOPBACK_SET.has(host.trim().toLowerCase());
 
@@ -182,19 +250,6 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
     updateMutation.mutate({ host: host.trim(), port: parsedPort });
   };
 
-  const saveNetworkConfig = () => {
-    const parsedTimeout = Number(connectTimeoutSec);
-    if (!Number.isInteger(parsedTimeout) || parsedTimeout < 5 || parsedTimeout > 180) {
-      toast.error('首包连接超时需在 5–180 秒之间');
-      return;
-    }
-    updateMutation.mutate({
-      outboundProxyMode: settings.outboundProxyMode,
-      customOutboundProxyUrl: customProxyUrl.trim(),
-      connectTimeoutSec: parsedTimeout
-    });
-  };
-
   const saveRetentionLimit = () => {
     const parsedLimit = Number(logRetentionLimit);
     if (!Number.isInteger(parsedLimit) || parsedLimit < 500 || parsedLimit > 10000) {
@@ -203,6 +258,15 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
     }
     updateMutation.mutate({ logRetentionLimit: parsedLimit });
   };
+
+  const githubUrl = appInfo?.githubUrl ?? FALLBACK_GITHUB_URL;
+  const issuesUrl = appInfo?.issuesUrl ?? `${FALLBACK_GITHUB_URL}/issues`;
+  const releasesUrl = appInfo?.releasesUrl ?? `${FALLBACK_GITHUB_URL}/releases`;
+  const currentVersion = updateState?.currentVersion ?? appInfo?.version;
+  const updateStatus = updateState?.status ?? 'idle';
+  const targetReleaseUrl = updateState?.releaseUrl ?? releasesUrl;
+  const isCheckingUpdates = updateStatus === 'checking' || checkUpdatesMutation.isPending;
+  const isDownloadingUpdates = updateStatus === 'downloading' || downloadUpdateMutation.isPending;
 
   return (
     <div className='flex-1 overflow-y-auto p-4 md:p-5'>
@@ -214,7 +278,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
             <div>
               <h2 className='text-sm font-semibold text-foreground'>代理服务与安全控制</h2>
               <p className='text-[11px] text-muted-foreground'>
-                配置本地监听地址、端口同步策略与入站请求准入开关
+                配置本地监听地址、端口同步策略与入站请求准入开关（出站请求默认跟随系统网络）
               </p>
             </div>
           </div>
@@ -490,104 +554,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
           </div>
         </section>
 
-        {/* Section 3: Outbound Network & Timeout */}
-        <section className='rounded-lg border border-border bg-card'>
-          <div className='flex items-center gap-2 border-b border-border px-4 py-3'>
-            <IconNetwork className='size-4 text-primary' />
-            <div>
-              <h2 className='text-sm font-semibold text-foreground'>出站网络与超时策略</h2>
-              <p className='text-[11px] text-muted-foreground'>
-                代理转发至目标 base_url 时的出站代理与连接首包超时配置
-              </p>
-            </div>
-          </div>
-
-          <div className='space-y-4 p-4'>
-            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>出站代理模式</Label>
-                <Select
-                  value={settings.outboundProxyMode}
-                  onValueChange={(value) => {
-                    if (!value) return;
-                    const mode = value as OutboundProxyMode;
-                    if (mode !== 'custom') {
-                      updateMutation.mutate({ outboundProxyMode: mode });
-                    } else {
-                      queryClient.setQueryData(desktopQueryKeys.settings, {
-                        ...settings,
-                        outboundProxyMode: mode
-                      });
-                    }
-                  }}
-                >
-                  <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
-                    <SelectValue>
-                      {settings.outboundProxyMode === 'direct'
-                        ? '直连目标（Direct）'
-                        : settings.outboundProxyMode === 'system'
-                          ? '跟随系统代理（Windows / 环境变量）'
-                          : '自定义 HTTP/HTTPS 代理'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='direct' className='text-xs'>
-                      直连目标（Direct）
-                    </SelectItem>
-                    <SelectItem value='system' className='text-xs'>
-                      跟随系统代理（Windows / 环境变量）
-                    </SelectItem>
-                    <SelectItem value='custom' className='text-xs'>
-                      自定义 HTTP/HTTPS 代理
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className='space-y-1.5'>
-                <Label htmlFor='settings-timeout' className='text-xs'>
-                  连接与响应首包超时（5–180 秒）
-                </Label>
-                <Input
-                  id='settings-timeout'
-                  type='number'
-                  min={5}
-                  max={180}
-                  value={connectTimeoutSec}
-                  onChange={(e) => setConnectTimeoutSec(e.target.value)}
-                  className='sentry-debossed font-mono-tabular h-8 text-xs'
-                />
-              </div>
-            </div>
-
-            {settings.outboundProxyMode === 'custom' && (
-              <div className='space-y-1.5'>
-                <Label htmlFor='settings-proxy-url' className='text-xs'>
-                  自定义出站代理地址
-                </Label>
-                <Input
-                  id='settings-proxy-url'
-                  value={customProxyUrl}
-                  onChange={(e) => setCustomProxyUrl(e.target.value)}
-                  placeholder='http://127.0.0.1:7890'
-                  className='sentry-debossed font-mono-tabular h-8 text-xs'
-                />
-              </div>
-            )}
-
-            <div className='flex items-center justify-between gap-3'>
-              <p className='text-[11px] text-muted-foreground'>
-                超时仅作用于建连与等待响应首包，绝不会中断已建立的 SSE 长连接流式输出。
-              </p>
-              <Button size='sm' onClick={saveNetworkConfig} disabled={updateMutation.isPending}>
-                <IconDeviceFloppy className='size-3.5' />
-                保存网络设置
-              </Button>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 4: Logs & Privacy */}
+        {/* Section 3: Logs & Privacy */}
         <section className='rounded-lg border border-border bg-card'>
           <div className='flex items-center gap-2 border-b border-border px-4 py-3'>
             <IconShieldLock className='size-4 text-primary' />
@@ -667,7 +634,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
           </div>
         </section>
 
-        {/* Section 5: App, Tray & Appearance */}
+        {/* Section 4: App, Tray & Appearance */}
         <section className='rounded-lg border border-border bg-card'>
           <div className='flex items-center gap-2 border-b border-border px-4 py-3'>
             <IconPalette className='size-4 text-primary' />
@@ -822,6 +789,283 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   }
                 />
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Section 5: About, GitHub Links & Auto Updates */}
+        <section id='about-updates' className='rounded-lg border border-border bg-card'>
+          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3'>
+            <div className='flex items-center gap-2'>
+              <IconInfoCircle className='size-4 text-primary' />
+              <div>
+                <div className='flex flex-wrap items-center gap-2'>
+                  <h2 className='text-sm font-semibold text-foreground'>关于与版本更新</h2>
+                  {currentVersion && (
+                    <SentryBadge tone='neutral' className='font-mono-tabular'>
+                      v{currentVersion}
+                    </SentryBadge>
+                  )}
+                  {updateStatus === 'available' && updateState?.latestVersion && (
+                    <SentryBadge tone='promotion'>
+                      发现新版本 v{updateState.latestVersion}
+                    </SentryBadge>
+                  )}
+                  {updateStatus === 'downloaded' && updateState?.latestVersion && (
+                    <SentryBadge tone='success'>
+                      更新已就绪 v{updateState.latestVersion}
+                    </SentryBadge>
+                  )}
+                  {updateStatus === 'not-available' && (
+                    <SentryBadge tone='success'>已是最新版本</SentryBadge>
+                  )}
+                  {updateStatus === 'unsupported' && (
+                    <SentryBadge tone='neutral'>开发模式</SentryBadge>
+                  )}
+                </div>
+                <p className='text-[11px] text-muted-foreground'>
+                  通过 GitHub Releases 检查与安装正式版更新（默认复用本机系统网络）
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className='space-y-4 p-4'>
+            {/* GitHub repository & links */}
+            <div className='flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/70 px-3 py-2.5'>
+              <div className='flex min-w-0 items-center gap-2'>
+                <IconBrandGithub className='size-4 shrink-0 text-foreground' />
+                <span className='font-mono-tabular truncate text-xs text-foreground'>
+                  {githubUrl}
+                </span>
+              </div>
+              <div className='flex flex-wrap items-center gap-1.5'>
+                <Button size='xs' variant='outline' onClick={() => openExternalUrl(githubUrl)}>
+                  <IconBrandGithub className='size-3.5' />
+                  GitHub 仓库
+                </Button>
+                <Button size='xs' variant='outline' onClick={() => openExternalUrl(issuesUrl)}>
+                  <IconBug className='size-3.5' />
+                  问题反馈
+                </Button>
+                <Button size='xs' variant='outline' onClick={() => openExternalUrl(releasesUrl)}>
+                  <IconTag className='size-3.5' />
+                  版本发布
+                </Button>
+              </div>
+            </div>
+
+            {/* Auto check toggle */}
+            <div className='flex items-center justify-between gap-4 rounded-md border border-border bg-background/60 px-3.5 py-3'>
+              <div>
+                <div className='text-xs font-medium text-foreground'>启动时自动检查更新</div>
+                <div className='text-[11px] text-muted-foreground'>
+                  开启后，应用启动时静默检查 GitHub 正式版更新，仅提醒而不自动下载安装包
+                </div>
+              </div>
+              <Switch
+                checked={settings.autoCheckUpdates}
+                onCheckedChange={(checked) => updateMutation.mutate({ autoCheckUpdates: checked })}
+              />
+            </div>
+
+            {/* Update action bar */}
+            <div className='space-y-3 rounded-md border border-border bg-background/60 p-3.5'>
+              <div className='flex flex-wrap items-center justify-between gap-3'>
+                <div className='space-y-0.5'>
+                  <div className='text-xs font-medium text-foreground'>
+                    {updateStatus === 'checking'
+                      ? '正在连接 GitHub Releases 检查更新...'
+                      : updateStatus === 'available' && updateState?.latestVersion
+                        ? `检测到新版本 v${updateState.latestVersion}`
+                        : updateStatus === 'downloading'
+                          ? `正在下载 v${updateState?.latestVersion ?? ''} 安装包...`
+                          : updateStatus === 'downloaded' && updateState?.latestVersion
+                            ? `v${updateState.latestVersion} 已下载完成，可立即重启安装`
+                            : updateStatus === 'not-available'
+                              ? `当前版本 v${currentVersion} 已是最新正式版`
+                              : updateStatus === 'unsupported'
+                                ? '当前运行在开发模式，未启用应用内自动更新'
+                                : updateStatus === 'error'
+                                  ? '更新检查或下载未能完成'
+                                  : currentVersion
+                                    ? `当前版本 v${currentVersion}`
+                                    : '正在读取当前版本'}
+                  </div>
+                  <div className='font-mono-tabular text-[11px] text-muted-foreground'>
+                    {updateState?.lastCheckedAt
+                      ? `上次检查时间：${formatDateTime(updateState.lastCheckedAt)}`
+                      : '尚未在本次运行中检查更新'}
+                  </div>
+                </div>
+
+                <div className='flex flex-wrap items-center gap-2'>
+                  {updateStatus === 'available' && (
+                    <>
+                      <Button
+                        size='sm'
+                        onClick={() => downloadUpdateMutation.mutate()}
+                        disabled={isDownloadingUpdates}
+                      >
+                        <IconDownload className='size-3.5' />
+                        下载更新
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        onClick={() => checkUpdatesMutation.mutate()}
+                        disabled={isCheckingUpdates}
+                      >
+                        <IconRefresh className='size-3.5' />
+                        重新检查
+                      </Button>
+                    </>
+                  )}
+
+                  {updateStatus === 'downloading' && (
+                    <Button size='sm' disabled>
+                      <IconDownload className='size-3.5 animate-pulse' />
+                      正在下载...
+                    </Button>
+                  )}
+
+                  {updateStatus === 'downloaded' && (
+                    <Button
+                      size='sm'
+                      onClick={() => quitAndInstallMutation.mutate()}
+                      disabled={quitAndInstallMutation.isPending}
+                    >
+                      <IconRotateClockwise className='size-3.5' />
+                      立即重启并安装
+                    </Button>
+                  )}
+
+                  {updateStatus === 'error' && (
+                    <>
+                      {updateState?.latestVersion ? (
+                        <Button
+                          size='sm'
+                          onClick={() => downloadUpdateMutation.mutate()}
+                          disabled={isDownloadingUpdates}
+                        >
+                          <IconDownload className='size-3.5' />
+                          重试下载
+                        </Button>
+                      ) : null}
+                      <Button
+                        size='sm'
+                        variant={updateState?.latestVersion ? 'outline' : 'default'}
+                        onClick={() => checkUpdatesMutation.mutate()}
+                        disabled={isCheckingUpdates}
+                      >
+                        <IconRefresh className='size-3.5' />
+                        重试检查
+                      </Button>
+                      <Button
+                        size='sm'
+                        variant='outline'
+                        onClick={() => openExternalUrl(targetReleaseUrl)}
+                      >
+                        <IconExternalLink className='size-3.5' />
+                        前往 Releases 手动下载
+                      </Button>
+                    </>
+                  )}
+
+                  {updateStatus === 'unsupported' && (
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => openExternalUrl(releasesUrl)}
+                    >
+                      <IconExternalLink className='size-3.5' />
+                      前往 GitHub Releases
+                    </Button>
+                  )}
+
+                  {(updateStatus === 'idle' ||
+                    updateStatus === 'not-available' ||
+                    updateStatus === 'checking') && (
+                    <Button
+                      size='sm'
+                      variant='outline'
+                      onClick={() => checkUpdatesMutation.mutate()}
+                      disabled={isCheckingUpdates}
+                    >
+                      <IconRefresh
+                        className={`size-3.5 ${isCheckingUpdates ? 'animate-spin' : ''}`}
+                      />
+                      {isCheckingUpdates ? '正在检查...' : '检查更新'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+
+              {/* Download progress bar */}
+              {updateStatus === 'downloading' && updateState?.progress && (
+                <div className='space-y-1.5 border-t border-border/60 pt-3'>
+                  <div className='font-mono-tabular flex items-center justify-between text-[11px] text-muted-foreground'>
+                    <span>
+                      {formatBytes(updateState.progress.transferred)} /{' '}
+                      {formatBytes(updateState.progress.total)}
+                    </span>
+                    <span>
+                      {Math.round(updateState.progress.percent)}% ·{' '}
+                      {formatBytes(updateState.progress.bytesPerSecond)}/s
+                    </span>
+                  </div>
+                  <Progress value={updateState.progress.percent} />
+                </div>
+              )}
+
+              {/* Unsupported (dev mode) banner */}
+              {updateStatus === 'unsupported' && (
+                <SentryAlertBanner
+                  tone='info'
+                  title='开发模式下不支持应用内自动更新'
+                  description='仅通过官方安装包安装的正式构建支持应用内检测与安装；你仍可通过上方链接访问 GitHub 仓库与 Releases 页面。'
+                />
+              )}
+
+              {/* Error banner */}
+              {updateState?.errorMessage && (
+                <SentryAlertBanner
+                  tone='danger'
+                  title='自动更新遇到问题'
+                  description={updateState.errorMessage}
+                />
+              )}
+
+              {/* Release notes preview */}
+              {(updateStatus === 'available' ||
+                updateStatus === 'downloading' ||
+                updateStatus === 'downloaded') &&
+                updateState?.latestVersion && (
+                  <div className='overflow-hidden rounded-md border border-border bg-card'>
+                    <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border bg-secondary/45 px-3 py-1.5'>
+                      <div className='flex items-center gap-2 text-[11px] font-semibold text-foreground'>
+                        <span className='font-mono-tabular'>v{updateState.latestVersion}</span>
+                        {updateState.releaseDate && (
+                          <span className='font-mono-tabular font-normal text-muted-foreground'>
+                            发布于 {formatDateTime(updateState.releaseDate)}
+                          </span>
+                        )}
+                      </div>
+                      <Button
+                        size='xs'
+                        variant='ghost'
+                        onClick={() => openExternalUrl(targetReleaseUrl)}
+                      >
+                        <IconExternalLink className='size-3' />
+                        在 GitHub 查看完整说明
+                      </Button>
+                    </div>
+                    <div className='max-h-48 overflow-y-auto px-3 py-2.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground'>
+                      {updateState.releaseNotes ??
+                        '该版本未内嵌文本说明，请点击右上角链接前往 GitHub Release 查看完整更新日志。'}
+                    </div>
+                  </div>
+                )}
             </div>
           </div>
         </section>

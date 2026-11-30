@@ -1,7 +1,10 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
 import type { LogQueryInput } from '@codex-proxy/contracts/logs';
 import { toast } from 'sonner';
+
+let notifiedUpdateVersion: string | null = null;
 
 export const desktopQueryKeys = {
   proxyStatus: ['proxy', 'status'] as const,
@@ -12,6 +15,8 @@ export const desktopQueryKeys = {
   profiles: ['profiles', 'list'] as const,
   settings: ['settings', 'get'] as const,
   systemPaths: ['system', 'paths'] as const,
+  appInfo: ['system', 'appInfo'] as const,
+  updateState: ['updater', 'state'] as const,
   logsRoot: ['logs', 'query'] as const,
   logsQuery: (filters: Partial<LogQueryInput>) => ['logs', 'query', filters] as const,
   logDetail: (id: string | null) => ['logs', 'detail', id] as const
@@ -81,6 +86,22 @@ export function useSystemPaths() {
   });
 }
 
+export function useAppInfo() {
+  return useQuery({
+    queryKey: desktopQueryKeys.appInfo,
+    queryFn: () => window.desktop.system.getAppInfo(),
+    staleTime: Infinity
+  });
+}
+
+export function useUpdateState() {
+  return useQuery({
+    queryKey: desktopQueryKeys.updateState,
+    queryFn: () => window.desktop.updater.getState(),
+    staleTime: Infinity
+  });
+}
+
 export function useLogsQuery(filters: Partial<LogQueryInput>, enabled = true) {
   return useQuery({
     queryKey: desktopQueryKeys.logsQuery(filters),
@@ -104,6 +125,7 @@ export function useLogDetail(id: string | null) {
  */
 export function useDesktopEventSync() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   useEffect(() => {
     let logsInvalidationTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,6 +138,17 @@ export function useDesktopEventSync() {
         logsInvalidationTimer = null;
         void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.logsRoot });
       }, 150);
+    };
+
+    const goToUpdatesSection = () => {
+      void navigate({ to: '/settings', hash: 'about-updates' }).then(() => {
+        requestAnimationFrame(() => {
+          document.getElementById('about-updates')?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start'
+          });
+        });
+      });
     };
 
     const unsubs = [
@@ -142,6 +175,27 @@ export function useDesktopEventSync() {
         toast.info(
           'Codex Proxy 已最小化至系统托盘并在后台继续运行，右键托盘图标可快速控制或彻底退出。'
         );
+      }),
+      window.desktop.events.onUpdaterStateChanged((state) => {
+        queryClient.setQueryData(desktopQueryKeys.updateState, state);
+        if (
+          state.status === 'available' &&
+          state.latestVersion &&
+          document.visibilityState === 'visible' &&
+          notifiedUpdateVersion !== state.latestVersion
+        ) {
+          notifiedUpdateVersion = state.latestVersion;
+          toast.info(`发现新版本 v${state.latestVersion}`, {
+            description: '可前往「设置 → 关于与版本更新」查看说明并下载安装。',
+            action: {
+              label: '前往更新',
+              onClick: goToUpdatesSection
+            }
+          });
+        }
+      }),
+      window.desktop.events.onOpenUpdatesView(() => {
+        goToUpdatesSection();
       })
     ];
 
@@ -149,5 +203,5 @@ export function useDesktopEventSync() {
       if (logsInvalidationTimer) clearTimeout(logsInvalidationTimer);
       for (const unsub of unsubs) unsub();
     };
-  }, [queryClient]);
+  }, [navigate, queryClient]);
 }

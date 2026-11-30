@@ -1,6 +1,6 @@
 {
   "name": "@codex-proxy/desktop",
-  "version": "1.0.1",
+  "version": "2.0.0",
   "private": true,
   "description": "Codex Proxy desktop application",
   "homepage": "https://github.com/bingwu-devkit/codex-proxy#readme",
@@ -60,6 +60,7 @@
     "date-fns": "catalog:",
     "electron": "catalog:",
     "electron-builder": "catalog:",
+    "electron-updater": "catalog:",
     "electron-vite": "catalog:",
     "embla-carousel-react": "catalog:",
     "input-otp": "catalog:",

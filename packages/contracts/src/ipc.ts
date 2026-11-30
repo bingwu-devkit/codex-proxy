@@ -22,11 +22,15 @@ import type {
   RuleTestResult
 } from './rules.js';
 import type { AppSettings, AppSettingsUpdate } from './settings.js';
+import type { AppInfo, UpdateState } from './updater.js';
 
 export const emptyInputSchema = z.undefined();
 export const openPathInputSchema = z.object({
   target: z.enum(['userData', 'codexConfigDir', 'customPath']),
   path: z.string().optional()
+});
+export const openExternalInputSchema = z.object({
+  url: z.string().trim().min(1)
 });
 
 export const ipcChannels = {
@@ -75,8 +79,16 @@ export const ipcChannels = {
   },
   system: {
     openPath: 'system:openPath',
+    openExternal: 'system:openExternal',
     pickConfigFile: 'system:pickConfigFile',
-    getPaths: 'system:getPaths'
+    getPaths: 'system:getPaths',
+    getAppInfo: 'system:getAppInfo'
+  },
+  updater: {
+    getState: 'updater:getState',
+    checkForUpdates: 'updater:checkForUpdates',
+    downloadUpdate: 'updater:downloadUpdate',
+    quitAndInstall: 'updater:quitAndInstall'
   }
 } as const;
 
@@ -87,7 +99,9 @@ export const ipcEvents = {
   codexConfigStateChanged: 'codexConfig:stateChanged',
   logsEntryAdded: 'logs:entryAdded',
   logsEntryUpdated: 'logs:entryUpdated',
-  trayMinimizedHint: 'system:trayMinimizedHint'
+  trayMinimizedHint: 'system:trayMinimizedHint',
+  updaterStateChanged: 'updater:stateChanged',
+  openUpdatesView: 'system:openUpdatesView'
 } as const;
 
 export type Unsubscribe = () => void;
@@ -145,8 +159,16 @@ export interface DesktopApi {
   };
   system: {
     openPath: (input: z.infer<typeof openPathInputSchema>) => Promise<void>;
+    openExternal: (input: z.infer<typeof openExternalInputSchema>) => Promise<void>;
     pickConfigFile: () => Promise<string | null>;
     getPaths: () => Promise<SystemPathsInfo>;
+    getAppInfo: () => Promise<AppInfo>;
+  };
+  updater: {
+    getState: () => Promise<UpdateState>;
+    checkForUpdates: () => Promise<UpdateState>;
+    downloadUpdate: () => Promise<UpdateState>;
+    quitAndInstall: () => Promise<boolean>;
   };
   events: {
     onProxyStatusChanged: (cb: (status: ProxyStatus) => void) => Unsubscribe;
@@ -156,5 +178,7 @@ export interface DesktopApi {
     onLogEntryAdded: (cb: (entry: LogEntrySummary) => void) => Unsubscribe;
     onLogEntryUpdated: (cb: (entry: LogEntrySummary) => void) => Unsubscribe;
     onTrayMinimizedHint: (cb: () => void) => Unsubscribe;
+    onUpdaterStateChanged: (cb: (state: UpdateState) => void) => Unsubscribe;
+    onOpenUpdatesView: (cb: () => void) => Unsubscribe;
   };
 }

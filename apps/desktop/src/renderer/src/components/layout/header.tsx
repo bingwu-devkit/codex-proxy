@@ -1,14 +1,26 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
-import { IconArrowRight, IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
+import {
+  IconArrowRight,
+  IconBrandGithub,
+  IconPlayerPlay,
+  IconPlayerStop
+} from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { SentryBadge, StatusDot } from '@/components/sentry/status-primitives';
 import { ThemeModeToggle } from '@/components/themes/theme-mode-toggle';
 import { APP_NAV_ITEMS } from '@/config/nav-config';
-import { desktopQueryKeys, useCodexConfigStatus, useProxyStatus } from '@/lib/desktop-queries';
+import {
+  desktopQueryKeys,
+  useAppInfo,
+  useCodexConfigStatus,
+  useProxyStatus
+} from '@/lib/desktop-queries';
 import { SidebarToggle } from './sidebar-toggle';
+
+const FALLBACK_GITHUB_URL = 'https://github.com/bingwu-devkit/codex-proxy';
 
 function formatHostPreview(rawUrl: string): string {
   try {
@@ -24,6 +36,7 @@ export default function Header() {
   const queryClient = useQueryClient();
   const { data: proxy } = useProxyStatus();
   const { data: codex } = useCodexConfigStatus();
+  const { data: appInfo } = useAppInfo();
 
   const currentNav =
     APP_NAV_ITEMS.find((item) => pathname === item.to || pathname.startsWith(`${item.to}/`)) ??
@@ -50,6 +63,13 @@ export default function Header() {
       toast.error(err instanceof Error ? err.message : '操作代理失败');
     }
   });
+
+  const openGitHub = () => {
+    const url = appInfo?.githubUrl ?? FALLBACK_GITHUB_URL;
+    void window.desktop.system
+      .openExternal({ url })
+      .catch((err) => toast.error(err instanceof Error ? err.message : '打开 GitHub 链接失败'));
+  };
 
   const isTakenOverStopped = !proxy?.running && codex?.state === 'TakenOver';
 
@@ -128,6 +148,16 @@ export default function Header() {
             )}
           </Button>
         </div>
+
+        <Button
+          variant='outline'
+          size='icon-sm'
+          aria-label='打开 GitHub 仓库'
+          title={`GitHub 仓库（${appInfo?.githubUrl ?? FALLBACK_GITHUB_URL}）`}
+          onClick={openGitHub}
+        >
+          <IconBrandGithub className='size-3.5 text-foreground' />
+        </Button>
 
         <ThemeModeToggle />
       </div>

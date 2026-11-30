@@ -20,6 +20,7 @@ import {
 } from '../utils/url-validation';
 import {
   createOutboundHttpRequest,
+  DEFAULT_CONNECT_TIMEOUT_MS,
   resolveEffectiveOutboundProxy,
   type SystemProxyResolver
 } from './outbound-transport';
@@ -254,7 +255,7 @@ export class ProxyEngine {
     }
   }
 
-  async stop(): Promise<ProxyStatus> {
+  async stop({ forceAfterMs }: { forceAfterMs?: number } = {}): Promise<ProxyStatus> {
     if (!this.server) {
       this.state = this.hooks.getForwardTarget() ? 'stopped' : 'waiting_config';
       this.startedAt = null;
@@ -266,7 +267,14 @@ export class ProxyEngine {
     this.server = null;
 
     await new Promise<void>((resolve) => {
-      closingServer.close(() => resolve());
+      const forceCloseTimer =
+        forceAfterMs === undefined
+          ? undefined
+          : setTimeout(() => closingServer.closeAllConnections(), forceAfterMs);
+      closingServer.close(() => {
+        clearTimeout(forceCloseTimer);
+        resolve();
+      });
       closingServer.closeIdleConnections?.();
     });
 
@@ -569,10 +577,9 @@ export class ProxyEngine {
     try {
       const proxyUrl = await resolveEffectiveOutboundProxy(
         targetUrl.href,
-        settings,
         this.hooks.resolveSystemProxy
       );
-      const connectTimeoutMs = settings.connectTimeoutSec * 1000;
+      const connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
 
       const outbound = await createOutboundHttpRequest({
         targetUrl,

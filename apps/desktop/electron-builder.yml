@@ -6,9 +6,15 @@ directories:
 files:
   - out/**/*
 npmRebuild: false
+publish:
+  provider: github
+  owner: bingwu-devkit
+  repo: codex-proxy
 win:
   icon: build/icon.png
   executableName: codex-proxy
   target: nsis
 nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
   artifactName: codex-proxy-${version}-setup.${ext}
