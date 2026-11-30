@@ -218,9 +218,6 @@ export function registerIpcHandlers(
     return status;
   });
   handle(ipcChannels.codexConfig.listBackups, optionalSchema, () => configManager.listBackups());
-  handle(ipcChannels.codexConfig.previewBackup, codexBackupIdSchema, (id) =>
-    configManager.previewBackup(id)
-  );
   handle(ipcChannels.codexConfig.rollbackBackup, codexBackupIdSchema, async (id) => {
     const status = configManager.rollbackBackup(id);
     proxyEngine.setPendingPortSync(false);

@@ -111,7 +111,7 @@ describe('CodexConfigManager takeover state machine', () => {
       });
       assert.equal(fs.readFileSync(configPath, 'utf8'), initialToml);
 
-      // Takeover
+      // Takeover writes ONLY structured base_url backup metadata (never a full .toml copy)
       const takenOver = manager.takeover();
       assert.equal(takenOver.state, 'TakenOver');
       assert.equal(takenOver.currentBaseUrl, 'http://127.0.0.1:8787');
@@ -121,9 +121,13 @@ describe('CodexConfigManager takeover state machine', () => {
         baseUrl: 'https://upstream.example.com/v1'
       });
       assert.equal(manager.listBackups().length, 1);
+      const backupFiles = fs
+        .readdirSync(manager.getBackupsDir())
+        .filter((f) => f.endsWith('.toml'));
+      assert.equal(backupFiles.length, 0, 'Must never store full config.toml copies');
 
       // Unrelated edits by Codex CLI/App (e.g. changing model or adding [projects.*]) MUST stay TakenOver
-      // and be preserved on restore without triggering false ExternalModified conflicts
+      // and be preserved on restore/rollback without triggering false ExternalModified conflicts
       const codexRuntimeUpdated = `${fs.readFileSync(configPath, 'utf8')}\r\n[projects."D:\\\\demo"]\r\ntrust_level = "trusted"\r\n`;
       fs.writeFileSync(configPath, codexRuntimeUpdated, 'utf8');
       assert.equal(manager.inspect().state, 'TakenOver');
@@ -146,19 +150,102 @@ describe('CodexConfigManager takeover state machine', () => {
       assert.equal(conflicted.state, 'ExternalModified');
       assert.throws(() => manager.restore());
 
-      // One-click retake_over picks up new external base_url as the new forward target
+      // Conflict force_restore ONLY restores base_url and preserves newly added [projects.*]
+      const forceRestored = manager.resolveConflict({ resolution: 'force_restore' });
+      assert.equal(forceRestored.state, 'Ready');
+      assert.equal(forceRestored.currentBaseUrl, 'https://upstream.example.com/v1');
+      assert.ok(
+        fs.readFileSync(configPath, 'utf8').includes('trust_level = "trusted"'),
+        'force_restore must not wipe unrelated sections added after takeover'
+      );
+
+      // Re-takeover with same provider+base_url deduplicates backup history instead of duplicating
+      manager.takeover();
+      assert.equal(manager.listBackups().length, 1);
+
+      // Switch to a second upstream URL externally, then retake_over creates a 2nd distinct backup entry
+      const secondUpstreamToml = fs
+        .readFileSync(configPath, 'utf8')
+        .replace('http://127.0.0.1:9898', 'https://manual-edit.example.com/v1');
+      fs.writeFileSync(configPath, secondUpstreamToml, 'utf8');
       const retaken = manager.resolveConflict({ resolution: 'retake_over' });
       assert.equal(retaken.state, 'TakenOver');
+      assert.equal(manager.listBackups().length, 2);
       assert.deepEqual(manager.getForwardTarget(), {
         provider: 'myrelay',
         baseUrl: 'https://manual-edit.example.com/v1'
       });
 
-      // Rollback from initial backup snapshot restores exact original file byte-for-byte
-      const initialBackup = manager.listBackups().at(-1)!;
+      // Historical rollback ONLY replaces [model_providers.myrelay].base_url, preserving [projects.*]
+      const initialBackup = manager
+        .listBackups()
+        .find((b) => b.originalBaseUrl === 'https://upstream.example.com/v1')!;
       const rolledBack = manager.rollbackBackup(initialBackup.id);
       assert.equal(rolledBack.state, 'Ready');
-      assert.equal(fs.readFileSync(configPath, 'utf8'), initialToml);
+      assert.equal(rolledBack.currentBaseUrl, 'https://upstream.example.com/v1');
+      const finalDisk = fs.readFileSync(configPath, 'utf8');
+      assert.ok(finalDisk.includes('trust_level = "trusted"'));
+      assert.ok(finalDisk.includes('# User comments must stay'));
+      assert.ok(finalDisk.includes('\r\n'));
+
+      // If target provider section is removed externally, rollback aborts safely with recorded URL
+      fs.writeFileSync(
+        configPath,
+        'model_provider = "other"\n[model_providers.other]\nbase_url = "https://other.example.com/v1"\n',
+        'utf8'
+      );
+      assert.throws(
+        () => manager.rollbackBackup(initialBackup.id),
+        /https:\/\/upstream\.example\.com\/v1/
+      );
+    } finally {
+      manager.stopWatching();
+    }
+  });
+
+  it('migrates legacy full-file backup index and deletes leftover config-*.toml files on startup', () => {
+    const dataDir = createTempDir('codex-proxy-migrate-');
+    const backupsDir = path.join(dataDir, 'backups');
+    fs.mkdirSync(backupsDir, { recursive: true });
+
+    const legacyTomlFile = path.join(backupsDir, 'config-2026-01-01-deadbeef.toml');
+    fs.writeFileSync(legacyTomlFile, 'secret_key = "should-not-remain"\n', 'utf8');
+    fs.writeFileSync(
+      path.join(backupsDir, 'backups-index.json'),
+      JSON.stringify({
+        snapshots: [
+          {
+            id: 'old-1',
+            fileName: 'config-2026-01-01-deadbeef.toml',
+            createdAt: '2026-01-02T00:00:00.000Z',
+            reason: '接管前自动备份',
+            providerName: 'relay',
+            originalBaseUrl: 'https://relay.example.com/v1',
+            sizeBytes: 128
+          },
+          {
+            id: 'old-dup',
+            fileName: 'config-2026-01-01-aaaaaaaa.toml',
+            createdAt: '2026-01-01T00:00:00.000Z',
+            reason: '接管前自动备份',
+            providerName: 'relay',
+            originalBaseUrl: 'https://relay.example.com/v1/',
+            sizeBytes: 128
+          }
+        ]
+      }),
+      'utf8'
+    );
+
+    const store = new AppStore(dataDir);
+    const manager = new CodexConfigManager(dataDir, store);
+    try {
+      assert.equal(fs.existsSync(legacyTomlFile), false, 'Legacy .toml backup must be cleaned up');
+      const migrated = manager.listBackups();
+      assert.equal(migrated.length, 1);
+      assert.equal(migrated[0].providerName, 'relay');
+      assert.equal(migrated[0].originalBaseUrl, 'https://relay.example.com/v1');
+      assert.equal('fileName' in migrated[0], false);
     } finally {
       manager.stopWatching();
     }

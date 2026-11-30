@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type {
-  CodexBackupPreview,
   CodexBackupSnapshot,
   CodexConfigStatus,
   CodexResolveConflictInput,
@@ -61,7 +60,6 @@ export const ipcChannels = {
     restore: 'codexConfig:restore',
     resolveConflict: 'codexConfig:resolveConflict',
     listBackups: 'codexConfig:listBackups',
-    previewBackup: 'codexConfig:previewBackup',
     rollbackBackup: 'codexConfig:rollbackBackup'
   },
   logs: {
@@ -132,7 +130,6 @@ export interface DesktopApi {
     restore: () => Promise<CodexConfigStatus>;
     resolveConflict: (input: CodexResolveConflictInput) => Promise<CodexConfigStatus>;
     listBackups: () => Promise<CodexBackupSnapshot[]>;
-    previewBackup: (id: string) => Promise<CodexBackupPreview>;
     rollbackBackup: (id: string) => Promise<CodexConfigStatus>;
   };
   logs: {

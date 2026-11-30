@@ -99,7 +99,7 @@ if (!gotSingleInstanceLock) {
             title: '退出前还原 config.toml 遇到冲突',
             message: '自动还原 Codex 配置失败',
             detail: `${error instanceof Error ? error.message : String(error)}\n\n请选择退出方式：`,
-            buttons: ['保留外部修改并退出', '按接管前快照强制还原并退出', '取消退出'],
+            buttons: ['保留外部修改并退出', '仅还原原始 base_url 并退出', '取消退出'],
             defaultId: 0,
             cancelId: 2
           });

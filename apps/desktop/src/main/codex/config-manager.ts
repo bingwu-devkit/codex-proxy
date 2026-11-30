@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type {
-  CodexBackupPreview,
   CodexBackupSnapshot,
   CodexConfigStatus,
   CodexResolveConflictInput
@@ -13,7 +12,6 @@ import {
   atomicWriteFileSync,
   ensureDir,
   readJsonFileSync,
-  sha256,
   writeJsonFileSync
 } from '../utils/atomic-fs';
 import { formatListenUrl, normalizeBaseUrl, validateUpstreamUrl } from '../utils/url-validation';
@@ -25,17 +23,37 @@ interface TakeoverRecord {
   providerName: string;
   originalBaseUrl: string;
   localProxyBaseUrl: string;
-  beforeHash: string;
-  afterHash: string;
   takenOverAt: string;
   backupId: string;
 }
 
+interface LegacyBackupSnapshot {
+  id?: unknown;
+  createdAt?: unknown;
+  reason?: unknown;
+  providerName?: unknown;
+  originalBaseUrl?: unknown;
+  fileName?: unknown;
+  sizeBytes?: unknown;
+}
+
 interface BackupIndexFile {
-  snapshots: CodexBackupSnapshot[];
+  snapshots: LegacyBackupSnapshot[];
 }
 
 const MAX_BACKUPS = 20;
+
+function normalizeBaseUrlKey(url: string): string {
+  try {
+    return normalizeBaseUrl(url).toLowerCase();
+  } catch {
+    return url.trim().toLowerCase();
+  }
+}
+
+function makeBackupDedupKey(providerName: string, originalBaseUrl: string): string {
+  return `${providerName.trim()}::${normalizeBaseUrlKey(originalBaseUrl)}`;
+}
 
 export function getDefaultCodexConfigPath(): string {
   return path.join(os.homedir(), '.codex', 'config.toml');
@@ -58,6 +76,7 @@ export class CodexConfigManager {
     this.takeoverStateFile = path.join(this.backupsDir, 'takeover-state.json');
     this.backupIndexFile = path.join(this.backupsDir, 'backups-index.json');
     ensureDir(this.backupsDir);
+    this.migrateLegacyFullFileBackups();
   }
 
   getBackupsDir(): string {
@@ -90,46 +109,164 @@ export class CodexConfigManager {
     writeJsonFileSync(this.takeoverStateFile, record);
   }
 
+  /**
+   * Migrates legacy full-file backup metadata into structured base_url-only records
+   * and removes leftover full config-*.toml copies from the backups directory.
+   */
+  private migrateLegacyFullFileBackups(): void {
+    const data = readJsonFileSync<BackupIndexFile>(this.backupIndexFile);
+    if (data && Array.isArray(data.snapshots)) {
+      let needsRewrite = false;
+      const seen = new Set<string>();
+      const migrated: CodexBackupSnapshot[] = [];
+
+      for (const raw of data.snapshots) {
+        if (
+          typeof raw.providerName !== 'string' ||
+          !raw.providerName.trim() ||
+          typeof raw.originalBaseUrl !== 'string' ||
+          !raw.originalBaseUrl.trim()
+        ) {
+          needsRewrite = true;
+          continue;
+        }
+        if ('fileName' in raw || 'sizeBytes' in raw) {
+          needsRewrite = true;
+        }
+
+        const providerName = raw.providerName.trim();
+        const originalBaseUrl = raw.originalBaseUrl.trim();
+        const key = makeBackupDedupKey(providerName, originalBaseUrl);
+        if (seen.has(key)) {
+          needsRewrite = true;
+          continue;
+        }
+        seen.add(key);
+
+        migrated.push({
+          id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : randomUUID(),
+          createdAt:
+            typeof raw.createdAt === 'string' && raw.createdAt.trim()
+              ? raw.createdAt
+              : new Date().toISOString(),
+          reason:
+            typeof raw.reason === 'string' && raw.reason.trim()
+              ? raw.reason
+              : '接管前自动记录',
+          providerName,
+          originalBaseUrl
+        });
+
+        if (migrated.length >= MAX_BACKUPS) {
+          if (data.snapshots.length > MAX_BACKUPS) needsRewrite = true;
+          break;
+        }
+      }
+
+      if (needsRewrite) {
+        writeJsonFileSync(this.backupIndexFile, { snapshots: migrated });
+      }
+    }
+
+    // Remove legacy full-file config-*.toml copies so unrelated config/secrets are never retained
+    try {
+      const entries = fs.readdirSync(this.backupsDir);
+      for (const entry of entries) {
+        if (/^config-.*\.toml$/i.test(entry)) {
+          fs.rmSync(path.join(this.backupsDir, entry), { force: true });
+        }
+      }
+    } catch {
+      // Ignore directory cleanup failures
+    }
+  }
+
   private readBackupIndex(): CodexBackupSnapshot[] {
     const data = readJsonFileSync<BackupIndexFile>(this.backupIndexFile);
     if (!data || !Array.isArray(data.snapshots)) return [];
-    return data.snapshots.filter((s) => fs.existsSync(path.join(this.backupsDir, s.fileName)));
+    const results: CodexBackupSnapshot[] = [];
+    for (const raw of data.snapshots) {
+      if (
+        typeof raw.id === 'string' &&
+        typeof raw.createdAt === 'string' &&
+        typeof raw.reason === 'string' &&
+        typeof raw.providerName === 'string' &&
+        typeof raw.originalBaseUrl === 'string'
+      ) {
+        results.push({
+          id: raw.id,
+          createdAt: raw.createdAt,
+          reason: raw.reason,
+          providerName: raw.providerName,
+          originalBaseUrl: raw.originalBaseUrl
+        });
+      }
+    }
+    return results;
   }
 
-  private saveBackupSnapshot(params: {
-    content: string;
+  private saveBaseUrlBackup(params: {
     reason: string;
     providerName: string;
     originalBaseUrl: string;
   }): CodexBackupSnapshot {
     ensureDir(this.backupsDir);
-    const id = randomUUID();
-    const now = new Date();
-    const stamp = now.toISOString().replace(/[:.]/g, '-');
-    const fileName = `config-${stamp}-${id.slice(0, 8)}.toml`;
-    const filePath = path.join(this.backupsDir, fileName);
-    atomicWriteFileSync(filePath, params.content);
+    const now = new Date().toISOString();
+    const dedupKey = makeBackupDedupKey(params.providerName, params.originalBaseUrl);
+    const existing = this.readBackupIndex();
+    const prevMatch = existing.find(
+      (item) => makeBackupDedupKey(item.providerName, item.originalBaseUrl) === dedupKey
+    );
 
     const snapshot: CodexBackupSnapshot = {
-      id,
-      fileName,
-      createdAt: now.toISOString(),
+      id: prevMatch?.id ?? randomUUID(),
+      createdAt: now,
       reason: params.reason,
       providerName: params.providerName,
-      originalBaseUrl: params.originalBaseUrl,
-      sizeBytes: Buffer.byteLength(params.content, 'utf8')
+      originalBaseUrl: params.originalBaseUrl
     };
 
-    const existing = this.readBackupIndex();
-    const next = [snapshot, ...existing];
-    if (next.length > MAX_BACKUPS) {
-      const removed = next.splice(MAX_BACKUPS);
-      for (const old of removed) {
-        fs.rmSync(path.join(this.backupsDir, old.fileName), { force: true });
-      }
-    }
+    const deduped = existing.filter(
+      (item) => makeBackupDedupKey(item.providerName, item.originalBaseUrl) !== dedupKey
+    );
+    const next = [snapshot, ...deduped].slice(0, MAX_BACKUPS);
     writeJsonFileSync(this.backupIndexFile, { snapshots: next });
     return snapshot;
+  }
+
+  /**
+   * Strictly updates ONLY `[model_providers.<providerName>].base_url` in place.
+   * Never overwrites or recreates the entire config.toml file.
+   */
+  private writeProviderBaseUrlOnly(
+    configPath: string,
+    providerName: string,
+    targetBaseUrl: string
+  ): void {
+    if (!fs.existsSync(configPath)) {
+      throw new Error(
+        `配置文件不存在：${configPath}。为避免重建或覆盖无关配置已中止；记录的原始 base_url 为：${targetBaseUrl}`
+      );
+    }
+
+    const currentContent = fs.readFileSync(configPath, 'utf8');
+    const parsed = inspectCodexTomlContent(currentContent);
+    if (parsed.parseError) {
+      throw new Error(
+        `当前 config.toml 存在 TOML 语法错误（${parsed.parseError}），已中止自动修改；请手动将 [model_providers.${providerName}].base_url 恢复为：${targetBaseUrl}`
+      );
+    }
+
+    let updatedContent: string;
+    try {
+      updatedContent = replaceProviderBaseUrlLossless(currentContent, providerName, targetBaseUrl);
+    } catch {
+      throw new Error(
+        `当前 config.toml 中未找到 [model_providers.${providerName}] 的 base_url 行，为避免改动其他配置已中止；请手动恢复为：${targetBaseUrl}`
+      );
+    }
+
+    atomicWriteFileSync(configPath, updatedContent);
   }
 
   startWatching(): void {
@@ -365,7 +502,7 @@ export class CodexConfigManager {
           actualBaseUrl: parsed.currentBaseUrl,
           expectedProvider: parsed.activeProvider,
           actualProvider: parsed.activeProvider,
-          reason: '当前 base_url 已指向本机代理地址，但本地没有对应的接管备份记录；如需恢复原始地址请使用历史快照回滚或手动修改'
+          reason: '当前 base_url 已指向本机代理地址，但本地没有对应的接管记录；可在设置页从 base_url 历史备份记录还原或手动修改'
         }
       };
     }
@@ -390,7 +527,7 @@ export class CodexConfigManager {
 
   /**
    * Resolves the sole upstream forwarding target directly from ~/.codex/config.toml
-   * (or from the active takeover backup record when TakenOver).
+   * (or from the active takeover record when TakenOver).
    */
   getForwardTarget(): { provider: string; baseUrl: string } | null {
     const status = this.inspect();
@@ -449,38 +586,31 @@ export class CodexConfigManager {
 
     const localProxyBaseUrl = this.getExpectedLocalBaseUrl();
 
-    // 1. Read raw file & persist backup BEFORE modifying
-    const beforeContent = fs.readFileSync(configPath, 'utf8');
-    const beforeHash = sha256(beforeContent);
-    const snapshot = this.saveBackupSnapshot({
-      content: beforeContent,
+    // 1. Persist structured base_url backup record BEFORE modifying config.toml
+    const snapshot = this.saveBaseUrlBackup({
       reason: '接管前自动备份',
       providerName,
       originalBaseUrl: validation.normalized
     });
 
-    // 2. Losslessly replace only base_url inside target provider section
-    const afterContent = replaceProviderBaseUrlLossless(
-      beforeContent,
-      providerName,
-      localProxyBaseUrl
-    );
-    const afterHash = sha256(afterContent);
-
-    // Write takeover state first, then atomically write config.toml
+    // 2. Write takeover state first, then losslessly replace ONLY base_url inside target provider section
     this.writeTakeoverRecord({
       active: true,
       configPath,
       providerName,
       originalBaseUrl: validation.normalized,
       localProxyBaseUrl,
-      beforeHash,
-      afterHash,
       takenOverAt: new Date().toISOString(),
       backupId: snapshot.id
     });
 
-    atomicWriteFileSync(configPath, afterContent);
+    try {
+      this.writeProviderBaseUrlOnly(configPath, providerName, localProxyBaseUrl);
+    } catch (error) {
+      this.writeTakeoverRecord(null);
+      throw error;
+    }
+
     const nextStatus = this.inspect();
     this.onStateChanged?.(nextStatus);
     return nextStatus;
@@ -500,19 +630,7 @@ export class CodexConfigManager {
       );
     }
 
-    const configPath = record.configPath;
-    if (!fs.existsSync(configPath)) {
-      throw new Error(`配置文件不存在：${configPath}`);
-    }
-
-    const currentContent = fs.readFileSync(configPath, 'utf8');
-    const restoredContent = replaceProviderBaseUrlLossless(
-      currentContent,
-      record.providerName,
-      record.originalBaseUrl
-    );
-
-    atomicWriteFileSync(configPath, restoredContent);
+    this.writeProviderBaseUrlOnly(record.configPath, record.providerName, record.originalBaseUrl);
     this.writeTakeoverRecord(null);
     const nextStatus = this.inspect();
     this.onStateChanged?.(nextStatus);
@@ -535,19 +653,10 @@ export class CodexConfigManager {
       return status;
     }
 
-    const currentContent = fs.readFileSync(record.configPath, 'utf8');
-    const nextContent = replaceProviderBaseUrlLossless(
-      currentContent,
-      record.providerName,
-      newLocalUrl
-    );
-    const nextHash = sha256(nextContent);
-
-    atomicWriteFileSync(record.configPath, nextContent);
+    this.writeProviderBaseUrlOnly(record.configPath, record.providerName, newLocalUrl);
     this.writeTakeoverRecord({
       ...record,
-      localProxyBaseUrl: newLocalUrl,
-      afterHash: nextHash
+      localProxyBaseUrl: newLocalUrl
     });
 
     const nextStatus = this.inspect();
@@ -567,12 +676,9 @@ export class CodexConfigManager {
 
     if (input.resolution === 'force_restore') {
       if (!record) {
-        throw new Error('没有可用的接管备份记录，请从历史快照列表中选择回滚');
+        throw new Error('没有可用的接管备份记录，请从设置页的 base_url 历史备份记录中选择还原');
       }
-      const backup = this.readBackupIndex().find((b) => b.id === record.backupId);
-      if (backup) {
-        return this.rollbackBackup(backup.id);
-      }
+      // Strictly restores ONLY [model_providers.<providerName>].base_url without overwriting other fields
       return this.restore({ force: true });
     }
 
@@ -585,42 +691,24 @@ export class CodexConfigManager {
     return this.readBackupIndex();
   }
 
-  previewBackup(id: string): CodexBackupPreview {
-    const snapshot = this.readBackupIndex().find((b) => b.id === id);
-    if (!snapshot) {
-      throw new Error('未找到指定的备份快照');
-    }
-    const snapshotPath = path.join(this.backupsDir, snapshot.fileName);
-    const snapshotContent = fs.readFileSync(snapshotPath, 'utf8');
-    const configPath = this.getConfigPath();
-    const currentContent = fs.existsSync(configPath)
-      ? fs.readFileSync(configPath, 'utf8')
-      : null;
-
-    return {
-      snapshot,
-      snapshotContent,
-      currentContent
-    };
-  }
-
   rollbackBackup(id: string): CodexConfigStatus {
     const snapshot = this.readBackupIndex().find((b) => b.id === id);
     if (!snapshot) {
-      throw new Error('未找到指定的备份快照');
+      throw new Error('未找到指定的 base_url 备份记录');
     }
-    const snapshotPath = path.join(this.backupsDir, snapshot.fileName);
-    const snapshotContent = fs.readFileSync(snapshotPath, 'utf8');
+
     const configPath = this.getConfigPath();
+    this.writeProviderBaseUrlOnly(configPath, snapshot.providerName, snapshot.originalBaseUrl);
 
-    // Validate snapshot parses before writing
-    const parsed = inspectCodexTomlContent(snapshotContent);
-    if (parsed.parseError) {
-      throw new Error(`快照文件内容损坏，已取消回滚：${parsed.parseError}`);
+    const record = this.readTakeoverRecord();
+    if (
+      record &&
+      path.resolve(record.configPath) === path.resolve(configPath) &&
+      record.providerName === snapshot.providerName
+    ) {
+      this.writeTakeoverRecord(null);
     }
 
-    atomicWriteFileSync(configPath, snapshotContent);
-    this.writeTakeoverRecord(null);
     const nextStatus = this.inspect();
     this.onStateChanged?.(nextStatus);
     return nextStatus;

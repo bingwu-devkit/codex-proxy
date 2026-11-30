@@ -140,7 +140,7 @@ function OverviewPage() {
       if (resolution === 'retake_over') {
         toast.success('已按新的 Codex 配置重新接管并更新代理目标');
       } else if (resolution === 'force_restore') {
-        toast.success('已按接管前备份快照还原 config.toml');
+        toast.success('已按备份记录无损还原原始 base_url');
       } else {
         toast.success('已保留外部修改并解除接管状态');
       }
@@ -250,7 +250,7 @@ function OverviewPage() {
                     onClick={() => resolveConflictMutation.mutate('force_restore')}
                     disabled={resolveConflictMutation.isPending}
                   >
-                    按备份快照还原
+                    仅还原原始 base_url
                   </Button>
                 )}
               </div>
@@ -645,7 +645,7 @@ function OverviewPage() {
                   <Button
                     variant='outline'
                     render={<Link to='/settings' hash='codex-config' />}
-                    title='自定义路径与历史备份快照'
+                    title='自定义路径与 base_url 历史备份记录'
                   >
                     <IconHistory className='size-3.5' />
                     路径与快照
@@ -667,7 +667,7 @@ function OverviewPage() {
                   <Button
                     variant='outline'
                     render={<Link to='/settings' hash='codex-config' />}
-                    title='自定义路径与历史备份快照'
+                    title='自定义路径与 base_url 历史备份记录'
                   >
                     <IconHistory className='size-3.5' />
                     路径与快照

@@ -3,8 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   IconAlertTriangle,
+  IconCopy,
   IconDeviceFloppy,
-  IconEye,
   IconFileCode,
   IconFolderOpen,
   IconHistory,
@@ -15,7 +15,7 @@ import {
   IconShieldLock,
   IconTerminal2
 } from '@tabler/icons-react';
-import type { CodexBackupPreview } from '@codex-proxy/contracts/codex-config';
+import type { CodexBackupSnapshot } from '@codex-proxy/contracts/codex-config';
 import type {
   AppSettings,
   CloseBehavior,
@@ -35,14 +35,6 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -111,8 +103,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
   const [connectTimeoutSec, setConnectTimeoutSec] = useState(String(settings.connectTimeoutSec));
   const [logRetentionLimit, setLogRetentionLimit] = useState(String(settings.logRetentionLimit));
 
-  const [backupPreview, setBackupPreview] = useState<CodexBackupPreview | null>(null);
-  const [rollbackId, setRollbackId] = useState<string | null>(null);
+  const [rollbackTarget, setRollbackTarget] = useState<CodexBackupSnapshot | null>(null);
 
   const updateMutation = useMutation({
     mutationFn: (patch: Partial<AppSettings>) => window.desktop.settings.update(patch),
@@ -161,23 +152,20 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
     }
   });
 
-  const previewBackupMutation = useMutation({
-    mutationFn: (id: string) => window.desktop.codexConfig.previewBackup(id),
-    onSuccess: (data) => setBackupPreview(data),
-    onError: (err) => toast.error(err instanceof Error ? err.message : '读取快照失败')
-  });
-
   const rollbackBackupMutation = useMutation({
     mutationFn: (id: string) => window.desktop.codexConfig.rollbackBackup(id),
     onSuccess: (next) => {
       queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      setRollbackId(null);
-      setBackupPreview(null);
-      toast.success('已回滚至所选历史快照');
+      setRollbackTarget(null);
+      toast.success('已无损还原该 provider 的 base_url，其余配置未作改动');
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '回滚快照失败')
+    onError: (err) => toast.error(err instanceof Error ? err.message : '还原 base_url 失败')
   });
+
+  const copyBackupUrl = (url: string) => {
+    void navigator.clipboard.writeText(url).then(() => toast.success(`已复制 ${url}`));
+  };
 
   const isNonLoopback = host.trim() !== '' && !LOOPBACK_SET.has(host.trim().toLowerCase());
 
@@ -342,13 +330,13 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               <div>
                 <div className='flex items-center gap-2'>
                   <h2 className='text-sm font-semibold text-foreground'>
-                    Codex 配置文件与历史快照
+                    Codex 配置文件与 base_url 备份
                   </h2>
                   {codex && <ConfigStateBadge state={codex.state} />}
                   {codex?.isCustomPath && <SentryBadge tone='promotion'>自定义路径</SentryBadge>}
                 </div>
                 <p className='text-[11px] text-muted-foreground'>
-                  转发目标完全跟随你本机 Codex 的 config.toml 配置，接管前自动落盘完整快照（最多 20 份）
+                  转发目标完全跟随你本机 Codex 的 config.toml；仅备份并无损改写 [model_providers.*].base_url，不修改其他配置项
                 </p>
               </div>
             </div>
@@ -436,25 +424,25 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               </div>
             )}
 
-            {/* Historical backup snapshots */}
+            {/* Historical base_url backup records */}
             <div className='overflow-hidden rounded-md border border-border bg-background/60'>
               <div className='flex items-center justify-between border-b border-border bg-secondary/45 px-3 py-1.5'>
                 <div className='flex items-center gap-1.5 text-[11px] font-semibold text-foreground'>
                   <IconHistory className='size-3.5 text-primary' />
-                  历史备份快照
+                  base_url 历史备份记录
                 </div>
                 <SentryBadge tone='neutral'>{backups.length} / 20</SentryBadge>
               </div>
               {backups.length === 0 ? (
                 <div className='px-3 py-5 text-center text-xs text-muted-foreground'>
-                  尚未产生备份快照，首次启用 base_url 接管前会自动备份原文件。
+                  尚未产生备份记录，首次启用 base_url 接管前会自动记录原始地址。
                 </div>
               ) : (
                 <table className='w-full border-collapse text-left text-xs'>
                   <thead>
                     <tr className='border-b border-border text-[11px] font-medium text-muted-foreground'>
-                      <th className='px-3 py-2'>时间</th>
-                      <th className='px-3 py-2'>Provider / 原始 base_url</th>
+                      <th className='px-3 py-2'>最近记录时间</th>
+                      <th className='px-3 py-2'>Provider / 备份 base_url</th>
                       <th className='px-3 py-2 text-right'>操作</th>
                     </tr>
                   </thead>
@@ -473,25 +461,25 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                           </span>
                         </td>
                         <td
-                          aria-label='快照操作'
+                          aria-label='备份操作'
                           className='px-3 py-2 text-right whitespace-nowrap'
                         >
                           <div className='inline-flex items-center gap-1.5'>
                             <Button
                               size='xs'
                               variant='outline'
-                              onClick={() => previewBackupMutation.mutate(snap.id)}
+                              onClick={() => copyBackupUrl(snap.originalBaseUrl)}
                             >
-                              <IconEye className='size-3' />
-                              预览
+                              <IconCopy className='size-3' />
+                              复制
                             </Button>
                             <Button
                               size='xs'
                               variant='destructive-soft'
-                              onClick={() => setRollbackId(snap.id)}
+                              onClick={() => setRollbackTarget(snap)}
                             >
                               <IconRestore className='size-3' />
-                              回滚
+                              还原 base_url
                             </Button>
                           </div>
                         </td>
@@ -836,72 +824,50 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
         </section>
       </div>
 
-      {/* Backup Preview Dialog */}
-      <Dialog open={Boolean(backupPreview)} onOpenChange={(o) => !o && setBackupPreview(null)}>
-        <DialogContent className='sm:max-w-4xl'>
-          <DialogHeader>
-            <DialogTitle>备份快照内容对比</DialogTitle>
-            <DialogDescription>
-              快照时间：{backupPreview ? formatDateTime(backupPreview.snapshot.createdAt) : ''} ·
-              文件：{backupPreview?.snapshot.fileName}
-            </DialogDescription>
-          </DialogHeader>
-          {backupPreview && (
-            <div className='grid max-h-[60vh] grid-cols-1 gap-3 overflow-y-auto md:grid-cols-2'>
-              <div className='flex flex-col rounded-md border border-border bg-card'>
-                <div className='border-b border-border px-3 py-1.5 text-[11px] font-semibold text-success-content'>
-                  快照备份内容（恢复目标）
-                </div>
-                <pre className='overflow-x-auto p-3 font-mono-tabular text-[11px] leading-relaxed text-foreground'>
-                  {backupPreview.snapshotContent}
-                </pre>
-              </div>
-              <div className='flex flex-col rounded-md border border-border bg-card'>
-                <div className='border-b border-border px-3 py-1.5 text-[11px] font-semibold text-muted-foreground'>
-                  当前磁盘上的 config.toml
-                </div>
-                <pre className='overflow-x-auto p-3 font-mono-tabular text-[11px] leading-relaxed text-foreground'>
-                  {backupPreview.currentContent ?? '（当前磁盘文件不存在）'}
-                </pre>
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant='outline' size='sm' onClick={() => setBackupPreview(null)}>
-              关闭
-            </Button>
-            {backupPreview && (
-              <Button
-                size='sm'
-                variant='destructive-soft'
-                onClick={() => setRollbackId(backupPreview.snapshot.id)}
-              >
-                <IconRestore className='size-3.5' />
-                回滚到此快照
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Rollback Confirmation */}
-      <AlertDialog open={Boolean(rollbackId)} onOpenChange={(o) => !o && setRollbackId(null)}>
+      {/* Rollback Confirmation (single-line base_url preview) */}
+      <AlertDialog
+        open={Boolean(rollbackTarget)}
+        onOpenChange={(o) => !o && setRollbackTarget(null)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className='flex items-center gap-2'>
               <IconAlertTriangle className='size-4 text-warning-content' />
-              确认回滚 config.toml？
+              确认还原 base_url？
             </AlertDialogTitle>
             <AlertDialogDescription>
-              将用该历史快照完整覆盖当前 config.toml 并清除活跃接管状态。建议先预览差异确认无误。
+              仅无损替换目标区块中的 base_url 这一行，不会改动文件中其他 provider、模型、MCP、项目配置或注释。
             </AlertDialogDescription>
           </AlertDialogHeader>
+          {rollbackTarget && (
+            <div className='space-y-2 rounded-md border border-border bg-background/70 p-3 text-xs'>
+              <div className='flex items-center justify-between gap-2'>
+                <span className='text-muted-foreground'>目标区块</span>
+                <span className='font-mono-tabular font-semibold text-foreground'>
+                  [model_providers.{rollbackTarget.providerName}]
+                </span>
+              </div>
+              <div className='flex items-start justify-between gap-2 border-t border-border/60 pt-2'>
+                <span className='shrink-0 text-muted-foreground'>当前 base_url</span>
+                <span className='break-all text-right font-mono-tabular text-[11px] text-muted-foreground'>
+                  {codex?.providers.find((p) => p.name === rollbackTarget.providerName)?.baseUrl ??
+                    '（当前 config.toml 中未找到该区块）'}
+                </span>
+              </div>
+              <div className='flex items-start justify-between gap-2 border-t border-border/60 pt-2'>
+                <span className='shrink-0 text-muted-foreground'>恢复目标</span>
+                <span className='break-all text-right font-mono-tabular text-[11px] font-medium text-success-content'>
+                  {rollbackTarget.originalBaseUrl}
+                </span>
+              </div>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => rollbackId && rollbackBackupMutation.mutate(rollbackId)}
+              onClick={() => rollbackTarget && rollbackBackupMutation.mutate(rollbackTarget.id)}
             >
-              确认回滚
+              确认仅还原 base_url
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

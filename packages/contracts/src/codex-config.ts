@@ -16,12 +16,10 @@ export const codexProviderOverviewSchema = z.object({
 
 export const codexBackupSnapshotSchema = z.object({
   id: z.string(),
-  fileName: z.string(),
   createdAt: z.string(),
   reason: z.string(),
   providerName: z.string(),
-  originalBaseUrl: z.string(),
-  sizeBytes: z.number().int().nonnegative()
+  originalBaseUrl: z.string()
 });
 
 export const codexExternalDiffSchema = z.object({
@@ -59,12 +57,6 @@ export const codexResolveConflictInputSchema = z.object({
 
 export const codexBackupIdSchema = z.string().min(1);
 
-export const codexBackupPreviewSchema = z.object({
-  snapshot: codexBackupSnapshotSchema,
-  snapshotContent: z.string(),
-  currentContent: z.string().nullable()
-});
-
 export type CodexConfigState = z.infer<typeof codexConfigStateSchema>;
 export type CodexProviderOverview = z.infer<typeof codexProviderOverviewSchema>;
 export type CodexBackupSnapshot = z.infer<typeof codexBackupSnapshotSchema>;
@@ -72,4 +64,3 @@ export type CodexExternalDiff = z.infer<typeof codexExternalDiffSchema>;
 export type CodexConfigStatus = z.infer<typeof codexConfigStatusSchema>;
 export type CodexSetPathInput = z.infer<typeof codexSetPathInputSchema>;
 export type CodexResolveConflictInput = z.infer<typeof codexResolveConflictInputSchema>;
-export type CodexBackupPreview = z.infer<typeof codexBackupPreviewSchema>;

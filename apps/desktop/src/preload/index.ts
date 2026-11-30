@@ -45,7 +45,6 @@ const desktop: DesktopApi = {
     restore: () => ipcRenderer.invoke(ipcChannels.codexConfig.restore),
     resolveConflict: (input) => ipcRenderer.invoke(ipcChannels.codexConfig.resolveConflict, input),
     listBackups: () => ipcRenderer.invoke(ipcChannels.codexConfig.listBackups),
-    previewBackup: (id) => ipcRenderer.invoke(ipcChannels.codexConfig.previewBackup, id),
     rollbackBackup: (id) => ipcRenderer.invoke(ipcChannels.codexConfig.rollbackBackup, id)
   },
   logs: {
