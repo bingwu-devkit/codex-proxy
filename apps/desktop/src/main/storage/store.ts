@@ -11,7 +11,6 @@ import type {
   DiscoveredClient
 } from '@codex-proxy/contracts/rules';
 import { appSettingsSchema, type AppSettings, type AppSettingsUpdate } from '@codex-proxy/contracts/settings';
-import type { Upstream, UpstreamLastCheck, UpstreamSave } from '@codex-proxy/contracts/upstreams';
 import { ensureDir, readJsonFileSync, writeJsonFileSync } from '../utils/atomic-fs';
 
 export const BUILTIN_PROFILE_CODEX_APP_ID = 'builtin-codex-desktop';
@@ -169,12 +168,10 @@ interface RulesFilePayload {
 
 export class AppStore {
   private readonly settingsFile: string;
-  private readonly upstreamsFile: string;
   private readonly rulesFile: string;
   private readonly profilesFile: string;
 
   private settings: AppSettings;
-  private upstreams: Upstream[];
   private rules: ClientRule[];
   private discovered: DiscoveredClient[];
   private profiles: ImpersonationProfile[];
@@ -182,7 +179,6 @@ export class AppStore {
   constructor(private readonly dataDir: string) {
     ensureDir(dataDir);
     this.settingsFile = path.join(dataDir, 'settings.json');
-    this.upstreamsFile = path.join(dataDir, 'upstreams.json');
     this.rulesFile = path.join(dataDir, 'rules.json');
     this.profilesFile = path.join(dataDir, 'profiles.json');
 
@@ -191,7 +187,6 @@ export class AppStore {
     const rulesState = this.loadRulesState();
     this.rules = rulesState.rules;
     this.discovered = rulesState.discovered;
-    this.upstreams = this.loadUpstreams();
   }
 
   private loadSettings(): AppSettings {
@@ -295,15 +290,6 @@ export class AppStore {
     return payload;
   }
 
-  private loadUpstreams(): Upstream[] {
-    const raw = readJsonFileSync<Upstream[]>(this.upstreamsFile);
-    if (!Array.isArray(raw)) {
-      writeJsonFileSync(this.upstreamsFile, []);
-      return [];
-    }
-    return raw;
-  }
-
   // ---- Settings ----
   getSettings(): AppSettings {
     return { ...this.settings };
@@ -314,100 +300,6 @@ export class AppStore {
     this.settings = next;
     writeJsonFileSync(this.settingsFile, next);
     return { ...next };
-  }
-
-  // ---- Upstreams ----
-  listUpstreams(): Upstream[] {
-    return this.upstreams.map((item) => ({
-      ...item,
-      lastCheck: item.lastCheck ? { ...item.lastCheck } : null
-    }));
-  }
-
-  getActiveUpstream(): Upstream | null {
-    return this.upstreams.find((u) => u.isActive) ?? null;
-  }
-
-  findUpstreamByUrl(normalizedUrl: string): Upstream | null {
-    const target = normalizedUrl.replace(/\/+$/, '').toLowerCase();
-    return this.upstreams.find((u) => u.baseUrl.replace(/\/+$/, '').toLowerCase() === target) ?? null;
-  }
-
-  saveUpstream(input: UpstreamSave & { normalizedUrl: string }): Upstream {
-    const now = new Date().toISOString();
-    const existingIndex = input.id ? this.upstreams.findIndex((u) => u.id === input.id) : -1;
-    let saved: Upstream;
-
-    if (existingIndex >= 0) {
-      const existing = this.upstreams[existingIndex];
-      saved = {
-        ...existing,
-        name: input.name.trim(),
-        baseUrl: input.normalizedUrl,
-        updatedAt: now
-      };
-      this.upstreams[existingIndex] = saved;
-    } else {
-      const shouldActivate = input.setActive ?? this.upstreams.length === 0;
-      if (shouldActivate) {
-        this.upstreams = this.upstreams.map((u) => ({ ...u, isActive: false }));
-      }
-      saved = {
-        id: randomUUID(),
-        name: input.name.trim(),
-        baseUrl: input.normalizedUrl,
-        isActive: shouldActivate,
-        createdAt: now,
-        updatedAt: now,
-        lastCheck: null
-      };
-      this.upstreams.push(saved);
-    }
-
-    if (input.setActive) {
-      this.upstreams = this.upstreams.map((u) => ({ ...u, isActive: u.id === saved.id }));
-      saved = { ...saved, isActive: true };
-    }
-
-    writeJsonFileSync(this.upstreamsFile, this.upstreams);
-    return { ...saved };
-  }
-
-  setActiveUpstream(id: string): Upstream[] {
-    const exists = this.upstreams.some((u) => u.id === id);
-    if (!exists) {
-      throw new Error('未找到指定的上游配置');
-    }
-    this.upstreams = this.upstreams.map((u) => ({
-      ...u,
-      isActive: u.id === id,
-      updatedAt: u.id === id ? new Date().toISOString() : u.updatedAt
-    }));
-    writeJsonFileSync(this.upstreamsFile, this.upstreams);
-    return this.listUpstreams();
-  }
-
-  updateUpstreamCheck(id: string, check: UpstreamLastCheck): void {
-    const idx = this.upstreams.findIndex((u) => u.id === id);
-    if (idx < 0) return;
-    this.upstreams[idx] = {
-      ...this.upstreams[idx],
-      lastCheck: check
-    };
-    writeJsonFileSync(this.upstreamsFile, this.upstreams);
-  }
-
-  deleteUpstream(id: string): void {
-    const target = this.upstreams.find((u) => u.id === id);
-    if (!target) return;
-    if (target.isActive && this.upstreams.length > 1) {
-      throw new Error('不能直接删除当前激活的上游，请先切换到其他上游后再删除');
-    }
-    if (target.isActive && this.upstreams.length === 1) {
-      throw new Error('当前仅剩唯一激活上游，不能删除；如需更换请直接编辑或新增后切换');
-    }
-    this.upstreams = this.upstreams.filter((u) => u.id !== id);
-    writeJsonFileSync(this.upstreamsFile, this.upstreams);
   }
 
   // ---- Profiles ----

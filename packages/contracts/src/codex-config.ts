@@ -53,10 +53,6 @@ export const codexSetPathInputSchema = z.object({
   path: z.string().nullable()
 });
 
-export const codexTakeoverInputSchema = z.object({
-  syncOriginalToUpstream: z.boolean().default(true)
-});
-
 export const codexResolveConflictInputSchema = z.object({
   resolution: z.enum(['keep_external', 'force_restore', 'retake_over'])
 });
@@ -75,6 +71,5 @@ export type CodexBackupSnapshot = z.infer<typeof codexBackupSnapshotSchema>;
 export type CodexExternalDiff = z.infer<typeof codexExternalDiffSchema>;
 export type CodexConfigStatus = z.infer<typeof codexConfigStatusSchema>;
 export type CodexSetPathInput = z.infer<typeof codexSetPathInputSchema>;
-export type CodexTakeoverInput = z.infer<typeof codexTakeoverInputSchema>;
 export type CodexResolveConflictInput = z.infer<typeof codexResolveConflictInputSchema>;
 export type CodexBackupPreview = z.infer<typeof codexBackupPreviewSchema>;

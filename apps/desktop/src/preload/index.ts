@@ -20,7 +20,8 @@ const desktop: DesktopApi = {
     start: () => ipcRenderer.invoke(ipcChannels.proxy.start),
     stop: () => ipcRenderer.invoke(ipcChannels.proxy.stop),
     restart: () => ipcRenderer.invoke(ipcChannels.proxy.restart),
-    syncPortToCodex: () => ipcRenderer.invoke(ipcChannels.proxy.syncPortToCodex)
+    syncPortToCodex: () => ipcRenderer.invoke(ipcChannels.proxy.syncPortToCodex),
+    testConnectivity: () => ipcRenderer.invoke(ipcChannels.proxy.testConnectivity)
   },
   rules: {
     list: () => ipcRenderer.invoke(ipcChannels.rules.list),
@@ -37,19 +38,11 @@ const desktop: DesktopApi = {
     save: (input) => ipcRenderer.invoke(ipcChannels.profiles.save, input),
     resetLearned: (id) => ipcRenderer.invoke(ipcChannels.profiles.resetLearned, id)
   },
-  upstreams: {
-    list: () => ipcRenderer.invoke(ipcChannels.upstreams.list),
-    save: (input) => ipcRenderer.invoke(ipcChannels.upstreams.save, input),
-    delete: (id) => ipcRenderer.invoke(ipcChannels.upstreams.delete, id),
-    setActive: (id) => ipcRenderer.invoke(ipcChannels.upstreams.setActive, id),
-    test: (input) => ipcRenderer.invoke(ipcChannels.upstreams.test, input)
-  },
   codexConfig: {
     inspect: () => ipcRenderer.invoke(ipcChannels.codexConfig.inspect),
     setPath: (input) => ipcRenderer.invoke(ipcChannels.codexConfig.setPath, input),
-    takeover: (input) => ipcRenderer.invoke(ipcChannels.codexConfig.takeover, input),
+    takeover: () => ipcRenderer.invoke(ipcChannels.codexConfig.takeover),
     restore: () => ipcRenderer.invoke(ipcChannels.codexConfig.restore),
-    writeActiveUpstream: () => ipcRenderer.invoke(ipcChannels.codexConfig.writeActiveUpstream),
     resolveConflict: (input) => ipcRenderer.invoke(ipcChannels.codexConfig.resolveConflict, input),
     listBackups: () => ipcRenderer.invoke(ipcChannels.codexConfig.listBackups),
     previewBackup: (id) => ipcRenderer.invoke(ipcChannels.codexConfig.previewBackup, id),
@@ -75,7 +68,6 @@ const desktop: DesktopApi = {
     onProxyStatusChanged: (cb) => subscribe(ipcEvents.proxyStatusChanged, cb),
     onDiscoveredUpdated: (cb) => subscribe(ipcEvents.rulesDiscoveredUpdated, cb),
     onProfilesUpdated: (cb) => subscribe(ipcEvents.profilesUpdated, cb),
-    onUpstreamsUpdated: (cb) => subscribe(ipcEvents.upstreamsUpdated, cb),
     onCodexConfigStateChanged: (cb) => subscribe(ipcEvents.codexConfigStateChanged, cb),
     onLogEntryAdded: (cb) => subscribe(ipcEvents.logsEntryAdded, cb),
     onLogEntryUpdated: (cb) => subscribe(ipcEvents.logsEntryUpdated, cb),

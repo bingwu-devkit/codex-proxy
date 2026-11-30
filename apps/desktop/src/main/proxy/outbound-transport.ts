@@ -2,8 +2,8 @@ import http, { type ClientRequest, type IncomingMessage, type OutgoingHttpHeader
 import https from 'node:https';
 import net from 'node:net';
 import tls from 'node:tls';
+import type { ConnectivityCheck } from '@codex-proxy/contracts/proxy';
 import type { AppSettings } from '@codex-proxy/contracts/settings';
-import type { UpstreamLastCheck } from '@codex-proxy/contracts/upstreams';
 import { joinUpstreamPath, validateCustomProxyUrl } from '../utils/url-validation';
 
 export type SystemProxyResolver = (targetUrl: string) => Promise<string | null>;
@@ -261,7 +261,7 @@ export async function testUpstreamConnectivity(
   baseUrl: string,
   settings: Pick<AppSettings, 'outboundProxyMode' | 'customOutboundProxyUrl' | 'connectTimeoutSec'>,
   systemProxyResolver?: SystemProxyResolver
-): Promise<UpstreamLastCheck> {
+): Promise<ConnectivityCheck> {
   const checkedAt = new Date().toISOString();
   const startMs = Date.now();
 

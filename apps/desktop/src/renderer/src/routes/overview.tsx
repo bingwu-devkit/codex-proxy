@@ -1,14 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import {
-  IconAlertTriangle,
   IconArrowRight,
-  IconChevronDown,
   IconCopy,
   IconFileCode,
   IconFolderOpen,
+  IconHistory,
   IconPlayerPlay,
   IconPlayerStop,
+  IconPlugConnected,
   IconRefresh,
   IconRestore,
   IconSettings,
@@ -26,19 +26,6 @@ import {
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger
-} from '@/components/ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
-import {
   ActionBadge,
   ConfigStateBadge,
   MethodBadge,
@@ -53,8 +40,7 @@ import {
   useDiscoveredClients,
   useLogsQuery,
   useProfiles,
-  useProxyStatus,
-  useUpstreams
+  useProxyStatus
 } from '@/lib/desktop-queries';
 
 export const Route = createFileRoute('/overview')({
@@ -91,7 +77,6 @@ function OverviewPage() {
 
   const { data: proxy } = useProxyStatus();
   const { data: codex } = useCodexConfigStatus();
-  const { data: upstreams = [] } = useUpstreams();
   const { data: profiles = [] } = useProfiles();
   const { data: discovered = [] } = useDiscoveredClients();
   const { data: recentLogs } = useLogsQuery({ limit: 8, offset: 0 });
@@ -102,8 +87,8 @@ function OverviewPage() {
       queryClient.setQueryData(desktopQueryKeys.proxyStatus, next);
       if (next.state === 'error' && next.errorMessage) {
         toast.error(next.errorMessage);
-      } else if (next.state === 'waiting_upstream') {
-        toast.warning('当前没有激活的上游中转站，请先添加上游');
+      } else if (next.state === 'waiting_config') {
+        toast.warning('未检测到有效的 config.toml 目标 base_url，请先在 Codex 中完成配置');
       } else {
         toast.success(next.running ? `代理服务已启动：${next.listenUrl}` : '代理服务已停止');
       }
@@ -111,14 +96,26 @@ function OverviewPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '操作失败')
   });
 
+  const testConnectivityMutation = useMutation({
+    mutationFn: () => window.desktop.proxy.testConnectivity(),
+    onSuccess: (check) => {
+      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
+      if (check.ok) {
+        toast.success(check.message);
+      } else {
+        toast.error(check.message);
+      }
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '连通性测试失败')
+  });
+
   const takeoverMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.takeover({ syncOriginalToUpstream: true }),
+    mutationFn: () => window.desktop.codexConfig.takeover(),
     onSuccess: (next) => {
       queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.upstreams });
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
-      toast.success('已备份原始配置并完成安全接管');
+      toast.success('已备份原始配置并接管 base_url');
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '启用接管失败')
   });
@@ -127,18 +124,28 @@ function OverviewPage() {
     mutationFn: () => window.desktop.codexConfig.restore(),
     onSuccess: (next) => {
       queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
+      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
       toast.success('已无损还原 config.toml 原始 base_url');
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : '还原失败')
   });
 
-  const writeActiveMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.writeActiveUpstream(),
-    onSuccess: (next) => {
+  const resolveConflictMutation = useMutation({
+    mutationFn: (resolution: 'keep_external' | 'force_restore' | 'retake_over') =>
+      window.desktop.codexConfig.resolveConflict({ resolution }),
+    onSuccess: (next, resolution) => {
       queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      toast.success('已将当前激活上游写回 config.toml 并解除接管');
+      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
+      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
+      if (resolution === 'retake_over') {
+        toast.success('已按新的 Codex 配置重新接管并更新代理目标');
+      } else if (resolution === 'force_restore') {
+        toast.success('已按接管前备份快照还原 config.toml');
+      } else {
+        toast.success('已保留外部修改并解除接管状态');
+      }
     },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '写回失败')
+    onError: (err) => toast.error(err instanceof Error ? err.message : '处理冲突失败')
   });
 
   const syncPortMutation = useMutation({
@@ -155,18 +162,9 @@ function OverviewPage() {
     mutationFn: () => window.desktop.codexConfig.inspect(),
     onSuccess: (next) => {
       queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
+      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
       toast.success('已重新检测 config.toml 状态');
     }
-  });
-
-  const switchUpstreamMutation = useMutation({
-    mutationFn: (id: string) => window.desktop.upstreams.setActive(id),
-    onSuccess: (list) => {
-      queryClient.setQueryData(desktopQueryKeys.upstreams, list);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success('激活上游已切换，后续请求立即生效');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '切换失败')
   });
 
   const stats = proxy?.stats;
@@ -175,7 +173,7 @@ function OverviewPage() {
     totalToday > 0 ? `${Math.round(((stats?.todaySuccess ?? 0) / totalToday) * 100)}%` : '—';
 
   const isTakenOverStopped = !proxy?.running && codex?.state === 'TakenOver';
-  const activeUpstream = upstreams.find((u) => u.isActive) ?? null;
+  const lastCheck = proxy?.lastConnectivityCheck ?? null;
 
   const copyListenUrl = () => {
     const url = proxy?.listenUrl ?? 'http://127.0.0.1:8787';
@@ -218,20 +216,44 @@ function OverviewPage() {
         {codex?.state === 'ExternalModified' && (
           <SentryAlertBanner
             tone='danger'
-            title='检测到 config.toml 已被外部修改'
+            title='检测到你在外部修改了 config.toml（已阻止静默覆盖）'
             description={
-              codex.externalDiff?.reason ??
-              '文件哈希与接管快照不一致，为防止覆盖你的手动改动，已暂停自动写入。'
+              <div className='mt-0.5 space-y-0.5'>
+                <div>{codex.externalDiff?.reason}</div>
+                <div className='font-mono-tabular text-[11px]'>
+                  接管期望：{codex.externalDiff?.expectedBaseUrl ?? '无'} → 当前文件：
+                  {codex.externalDiff?.actualBaseUrl ?? '缺失'}
+                </div>
+              </div>
             }
             actions={
-              <Button
-                size='sm'
-                variant='outline'
-                render={<Link to='/upstreams' search={{ tab: 'config' }} />}
-              >
-                前往处理冲突
-                <IconArrowRight className='size-3.5' />
-              </Button>
+              <div className='flex flex-wrap items-center gap-1.5'>
+                <Button
+                  size='xs'
+                  onClick={() => resolveConflictMutation.mutate('retake_over')}
+                  disabled={resolveConflictMutation.isPending}
+                >
+                  按新配置重新接管
+                </Button>
+                <Button
+                  size='xs'
+                  variant='outline'
+                  onClick={() => resolveConflictMutation.mutate('keep_external')}
+                  disabled={resolveConflictMutation.isPending}
+                >
+                  保持外部修改并解除接管
+                </Button>
+                {codex.originalBaseUrl && (
+                  <Button
+                    size='xs'
+                    variant='destructive-soft'
+                    onClick={() => resolveConflictMutation.mutate('force_restore')}
+                    disabled={resolveConflictMutation.isPending}
+                  >
+                    按备份快照还原
+                  </Button>
+                )}
+              </div>
             }
           />
         )}
@@ -262,19 +284,6 @@ function OverviewPage() {
                 disabled={syncPortMutation.isPending}
               >
                 一键同步新端口
-              </Button>
-            }
-          />
-        )}
-
-        {upstreams.length === 0 && (
-          <SentryAlertBanner
-            tone='info'
-            title='尚未配置上游中转站'
-            description='请先在「上游与配置」页添加目标中转站 Base URL，或先在 Codex 中完成 provider 配置后刷新检测。'
-            actions={
-              <Button size='sm' render={<Link to='/upstreams' search={{ tab: 'upstreams' }} />}>
-                去添加上游
               </Button>
             }
           />
@@ -339,9 +348,15 @@ function OverviewPage() {
                     color: 'var(--popover-foreground)'
                   }}
                 />
-                <Bar dataKey='ok' name='2xx 正常' stackId='a' fill='var(--success-vibrant)' radius={[0, 0, 0, 0]} />
+                <Bar dataKey='ok' name='2xx 正常' stackId='a' fill='var(--success-vibrant)' />
                 <Bar dataKey='clientErr' name='4xx 异常' stackId='a' fill='var(--warning)' />
-                <Bar dataKey='serverErr' name='5xx / 错误' stackId='a' fill='var(--danger-vibrant)' radius={[2, 2, 0, 0]} />
+                <Bar
+                  dataKey='serverErr'
+                  name='5xx / 错误'
+                  stackId='a'
+                  fill='var(--danger-vibrant)'
+                  radius={[2, 2, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -422,7 +437,7 @@ function OverviewPage() {
 
         {/* 3 Core Control Cards */}
         <section className='grid grid-cols-1 gap-4 lg:grid-cols-3'>
-          {/* Card 1: Proxy Server */}
+          {/* Card 1: Proxy Server + Read-Only Target + Connectivity Test */}
           <div className='flex flex-col justify-between rounded-lg border border-border bg-card p-4'>
             <div className='space-y-3'>
               <div className='flex items-center justify-between gap-2'>
@@ -439,20 +454,28 @@ function OverviewPage() {
                   />
                   <h2 className='text-sm font-semibold text-foreground'>本地代理服务</h2>
                 </div>
-                <SentryBadge tone={proxy?.running ? 'success' : proxy?.state === 'error' ? 'danger' : 'neutral'}>
+                <SentryBadge
+                  tone={
+                    proxy?.running
+                      ? 'success'
+                      : proxy?.state === 'error'
+                        ? 'danger'
+                        : 'neutral'
+                  }
+                >
                   {proxy?.running
                     ? '运行中'
-                    : proxy?.state === 'waiting_upstream'
-                      ? '等待配置上游'
+                    : proxy?.state === 'waiting_config'
+                      ? '等待 Codex 配置'
                       : proxy?.state === 'error'
                         ? '监听错误'
                         : '已停止'}
                 </SentryBadge>
               </div>
 
-              <div className='space-y-2 rounded-md border border-border bg-background/70 p-2.5'>
+              <div className='space-y-2 rounded-md border border-border bg-background/70 p-2.5 text-xs'>
                 <div className='flex items-center justify-between gap-2'>
-                  <span className='text-[11px] text-muted-foreground'>监听地址</span>
+                  <span className='text-[11px] text-muted-foreground'>本地监听</span>
                   <div className='flex items-center gap-1'>
                     <button
                       type='button'
@@ -474,37 +497,50 @@ function OverviewPage() {
                   </div>
                 </div>
 
-                <div className='flex items-center justify-between gap-2'>
-                  <span className='shrink-0 text-[11px] text-muted-foreground'>当前上游</span>
-                  {upstreams.length > 0 ? (
-                    <Select
-                      value={activeUpstream?.id ?? ''}
-                      onValueChange={(v) => v && switchUpstreamMutation.mutate(v)}
+                <div className='flex items-center justify-between gap-2 border-t border-border/60 pt-2'>
+                  <span className='shrink-0 text-[11px] text-muted-foreground'>转发目标</span>
+                  {proxy?.targetBaseUrl ? (
+                    <span
+                      className='truncate font-mono-tabular text-[11px] font-medium text-foreground'
+                      title={proxy.targetBaseUrl}
                     >
-                      <SelectTrigger
-                        size='sm'
-                        className='sentry-debossed h-7 max-w-[200px] border-input text-xs'
-                      >
-                        <SelectValue>{activeUpstream?.name ?? '选择上游'}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent align='end'>
-                        {upstreams.map((u) => (
-                          <SelectItem key={u.id} value={u.id} className='text-xs'>
-                            {u.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      {proxy.targetBaseUrl}
+                    </span>
                   ) : (
-                    <Link to='/upstreams' search={{ tab: 'upstreams' }} className='text-xs text-info hover:underline'>
-                      前往添加上游 →
-                    </Link>
+                    <span className='text-[11px] text-warning-content'>未检测到有效 base_url</span>
                   )}
                 </div>
+
+                {lastCheck && (
+                  <div className='flex items-center justify-between gap-2 border-t border-border/60 pt-2'>
+                    <span className='text-[11px] text-muted-foreground'>连通性探测</span>
+                    <div className='flex items-center gap-1.5'>
+                      <SentryBadge
+                        tone={
+                          lastCheck.ok
+                            ? lastCheck.statusCode === 401 || lastCheck.statusCode === 403
+                              ? 'warning'
+                              : 'success'
+                            : 'danger'
+                        }
+                      >
+                        {lastCheck.statusCode ? `HTTP ${lastCheck.statusCode}` : lastCheck.ok ? '可达' : '失败'}
+                      </SentryBadge>
+                      {lastCheck.latencyMs !== null && (
+                        <span className='font-mono-tabular text-[11px] text-muted-foreground'>
+                          {lastCheck.latencyMs} ms
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
+              <p className='text-[11px] text-muted-foreground'>
+                转发目标自动读取自 ~/.codex/config.toml，请直接在 Codex 或外部工具中管理中转站。
+              </p>
             </div>
 
-            <div className='mt-4 flex items-center gap-2'>
+            <div className='mt-3 flex items-center gap-2'>
               <Button
                 className='flex-1'
                 variant={proxy?.running ? 'outline' : 'default'}
@@ -514,25 +550,34 @@ function OverviewPage() {
                 {proxy?.running ? (
                   <>
                     <IconPlayerStop className='size-4' />
-                    停止代理服务
+                    停止代理
                   </>
                 ) : (
                   <>
                     <IconPlayerPlay className='size-4' />
-                    启动代理服务
+                    启动代理
                   </>
                 )}
+              </Button>
+              <Button
+                variant='outline'
+                disabled={!proxy?.targetBaseUrl || testConnectivityMutation.isPending}
+                onClick={() => testConnectivityMutation.mutate()}
+                title='测试当前转发目标 base_url 连通性'
+              >
+                <IconPlugConnected className='size-4' />
+                {testConnectivityMutation.isPending ? '探测中...' : '测连通性'}
               </Button>
             </div>
           </div>
 
-          {/* Card 2: Codex Config Takeover */}
+          {/* Card 2: Codex Config base_url Takeover */}
           <div className='flex flex-col justify-between rounded-lg border border-border bg-card p-4'>
             <div className='space-y-3'>
               <div className='flex items-center justify-between gap-2'>
                 <div className='flex items-center gap-2'>
                   <IconFileCode className='size-4 text-primary' />
-                  <h2 className='text-sm font-semibold text-foreground'>Codex 配置接管</h2>
+                  <h2 className='text-sm font-semibold text-foreground'>Codex base_url 接管</h2>
                 </div>
                 {codex && <ConfigStateBadge state={codex.state} />}
               </div>
@@ -544,7 +589,7 @@ function OverviewPage() {
                       {codex.missingReason ?? '未检测到有效的 Codex 配置'}
                     </div>
                     <p className='text-[11px] leading-relaxed text-muted-foreground'>
-                      Codex Proxy 不会自动初始化 Codex 配置，请先在 Codex 中完成模型服务商配置后再刷新检测。
+                      Codex Proxy 不会自动初始化 Codex 配置，请先在 Codex 中完成模型服务商与 base_url 配置后再刷新检测。
                     </p>
                   </div>
                 ) : (
@@ -557,7 +602,7 @@ function OverviewPage() {
                     </div>
                     <div className='flex items-center justify-between gap-2'>
                       <span className='shrink-0 text-[11px] text-muted-foreground'>
-                        {codex?.state === 'TakenOver' ? '备份原始 URL' : '当前 base_url'}
+                        {codex?.state === 'TakenOver' ? '原始 base_url' : '当前 base_url'}
                       </span>
                       <span
                         className='truncate font-mono-tabular text-[11px] text-foreground'
@@ -576,21 +621,36 @@ function OverviewPage() {
                         </span>
                       </div>
                     )}
+                    {codex?.state === 'ExternalModified' && codex.externalDiff && (
+                      <div className='border-t border-border/60 pt-1.5 text-[11px] text-danger-content'>
+                        {codex.externalDiff.reason}
+                      </div>
+                    )}
                   </>
                 )}
               </div>
             </div>
 
-            <div className='mt-4 flex items-center gap-2'>
+            <div className='mt-3 flex flex-wrap items-center gap-2'>
               {codex?.state === 'Ready' && (
-                <Button
-                  className='flex-1'
-                  onClick={() => takeoverMutation.mutate()}
-                  disabled={takeoverMutation.isPending}
-                >
-                  <IconShieldCheck className='size-4' />
-                  启用安全接管
-                </Button>
+                <>
+                  <Button
+                    className='flex-1'
+                    onClick={() => takeoverMutation.mutate()}
+                    disabled={takeoverMutation.isPending}
+                  >
+                    <IconShieldCheck className='size-4' />
+                    启用接管
+                  </Button>
+                  <Button
+                    variant='outline'
+                    render={<Link to='/settings' hash='codex-config' />}
+                    title='自定义路径与历史备份快照'
+                  >
+                    <IconHistory className='size-3.5' />
+                    路径与快照
+                  </Button>
+                </>
               )}
 
               {codex?.state === 'TakenOver' && (
@@ -604,35 +664,36 @@ function OverviewPage() {
                     <IconRestore className='size-4' />
                     一键还原
                   </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={<Button variant='outline' size='icon' aria-label='更多还原选项' />}
-                    >
-                      <IconChevronDown className='size-4' />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align='end'>
-                      <DropdownMenuItem onClick={() => writeActiveMutation.mutate()}>
-                        写回当前激活上游并取消接管
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        render={<Link to='/upstreams' search={{ tab: 'config' }} />}
-                      >
-                        查看备份快照与详情
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <Button
+                    variant='outline'
+                    render={<Link to='/settings' hash='codex-config' />}
+                    title='自定义路径与历史备份快照'
+                  >
+                    <IconHistory className='size-3.5' />
+                    路径与快照
+                  </Button>
                 </>
               )}
 
               {codex?.state === 'ExternalModified' && (
-                <Button
-                  className='flex-1'
-                  variant='destructive-soft'
-                  render={<Link to='/upstreams' search={{ tab: 'config' }} />}
-                >
-                  <IconAlertTriangle className='size-4' />
-                  查看差异并解决冲突
-                </Button>
+                <>
+                  <Button
+                    className='flex-1'
+                    size='sm'
+                    onClick={() => resolveConflictMutation.mutate('retake_over')}
+                    disabled={resolveConflictMutation.isPending}
+                  >
+                    按新配置重新接管
+                  </Button>
+                  <Button
+                    size='sm'
+                    variant='outline'
+                    onClick={() => resolveConflictMutation.mutate('keep_external')}
+                    disabled={resolveConflictMutation.isPending}
+                  >
+                    解除接管
+                  </Button>
+                </>
               )}
 
               {(!codex || codex.state === 'Unconfigured') && (
@@ -757,7 +818,7 @@ function OverviewPage() {
             <div className='flex flex-col items-center justify-center py-10 text-center'>
               <p className='text-xs font-medium text-foreground'>暂无转发请求记录</p>
               <p className='mt-1 text-[11px] text-muted-foreground'>
-                启动代理并接管 config.toml 后，来自 JetBrains IDE 或 Codex App 的请求会实时出现在这里。
+                启动代理并接管 config.toml 后，来自 JetBrains IDE、Codex App 或 Codex CLI 的请求会实时出现在这里。
               </p>
             </div>
           ) : (

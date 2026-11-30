@@ -1,19 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from '@tanstack/react-router';
 import {
+  IconArrowRight,
   IconPlayerPlay,
-  IconPlayerStop,
-  IconServerBolt
+  IconPlayerStop
 } from '@tabler/icons-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { SentryBadge, StatusDot } from '@/components/sentry/status-primitives';
 import { ThemeModeToggle } from '@/components/themes/theme-mode-toggle';
@@ -21,16 +14,23 @@ import { APP_NAV_ITEMS } from '@/config/nav-config';
 import {
   desktopQueryKeys,
   useCodexConfigStatus,
-  useProxyStatus,
-  useUpstreams
+  useProxyStatus
 } from '@/lib/desktop-queries';
 import { SidebarToggle } from './sidebar-toggle';
+
+function formatHostPreview(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.host;
+  } catch {
+    return rawUrl;
+  }
+}
 
 export default function Header() {
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const { data: proxy } = useProxyStatus();
-  const { data: upstreams = [] } = useUpstreams();
   const { data: codex } = useCodexConfigStatus();
 
   const currentNav =
@@ -48,8 +48,8 @@ export default function Header() {
       queryClient.setQueryData(desktopQueryKeys.proxyStatus, next);
       if (next.state === 'error' && next.errorMessage) {
         toast.error(next.errorMessage);
-      } else if (next.state === 'waiting_upstream') {
-        toast.warning('请先添加并激活一个上游中转站后再启动代理');
+      } else if (next.state === 'waiting_config') {
+        toast.warning('未检测到有效的 config.toml 目标 base_url，请先在 Codex 中完成配置');
       } else {
         toast.success(next.running ? `代理已启动（${next.listenUrl}）` : '代理服务已停止');
       }
@@ -59,22 +59,6 @@ export default function Header() {
     }
   });
 
-  const switchUpstreamMutation = useMutation({
-    mutationFn: (id: string) => window.desktop.upstreams.setActive(id),
-    onSuccess: (nextList) => {
-      queryClient.setQueryData(desktopQueryKeys.upstreams, nextList);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      const active = nextList.find((u) => u.isActive);
-      if (active) {
-        toast.success(`已切换激活上游为「${active.name}」`);
-      }
-    },
-    onError: (err) => {
-      toast.error(err instanceof Error ? err.message : '切换上游失败');
-    }
-  });
-
-  const activeUpstream = upstreams.find((u) => u.isActive) ?? null;
   const isTakenOverStopped = !proxy?.running && codex?.state === 'TakenOver';
 
   return (
@@ -93,41 +77,25 @@ export default function Header() {
       </div>
 
       <div className='flex shrink-0 items-center gap-2'>
-        {/* Active upstream quick switcher */}
-        <div className='hidden items-center gap-1.5 sm:flex'>
-          <IconServerBolt className='size-3.5 text-muted-foreground' />
-          {upstreams.length > 0 ? (
-            <Select
-              value={activeUpstream?.id ?? ''}
-              onValueChange={(value) => {
-                if (value && value !== activeUpstream?.id) {
-                  switchUpstreamMutation.mutate(value);
-                }
-              }}
+        {/* Read-only forwarding target pill derived from config.toml */}
+        <div className='hidden items-center sm:flex'>
+          {proxy?.targetBaseUrl ? (
+            <div
+              className='flex items-center gap-1.5 rounded-md border border-border bg-background/80 px-2 py-1 text-xs'
+              title={`转发目标（来自 config.toml · ${proxy.targetProvider ?? ''}）：${proxy.targetBaseUrl}`}
             >
-              <SelectTrigger
-                size='sm'
-                className='sentry-debossed h-7 max-w-52 min-w-36 border-input text-xs'
-              >
-                <SelectValue placeholder='选择上游中转站'>
-                  {activeUpstream?.name ?? '未选择上游'}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent align='end'>
-                {upstreams.map((u) => (
-                  <SelectItem key={u.id} value={u.id} className='text-xs'>
-                    <div className='flex flex-col'>
-                      <span className='font-medium'>{u.name}</span>
-                      <span className='font-mono-tabular text-[10px] text-muted-foreground'>
-                        {u.baseUrl}
-                      </span>
-                    </div>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <IconArrowRight className='size-3 text-info' />
+              <span className='max-w-44 truncate font-mono-tabular text-[11px] font-medium text-foreground'>
+                {formatHostPreview(proxy.targetBaseUrl)}
+              </span>
+              {proxy.targetProvider && (
+                <span className='hidden rounded bg-secondary px-1 py-0.25 font-mono-tabular text-[10px] text-muted-foreground md:inline'>
+                  {proxy.targetProvider}
+                </span>
+              )}
+            </div>
           ) : (
-            <SentryBadge tone='warning'>未配置上游</SentryBadge>
+            <SentryBadge tone='warning'>未检测到目标 base_url</SentryBadge>
           )}
         </div>
 

@@ -57,10 +57,6 @@ if (!gotSingleInstanceLock) {
     sendEventToRenderer(ipcEvents.profilesUpdated, profiles);
   };
 
-  const broadcastUpstreams = () => {
-    sendEventToRenderer(ipcEvents.upstreamsUpdated, store.listUpstreams());
-  };
-
   const broadcastDiscovered = () => {
     sendEventToRenderer(ipcEvents.rulesDiscoveredUpdated, store.listDiscoveredClients());
   };
@@ -68,6 +64,7 @@ if (!gotSingleInstanceLock) {
   const broadcastCodexState = () => {
     const status = configManager.inspect();
     sendEventToRenderer(ipcEvents.codexConfigStateChanged, status);
+    proxyEngine?.emitStatus();
     syncTray();
   };
 
@@ -189,7 +186,6 @@ if (!gotSingleInstanceLock) {
       configManager,
       getWindow: () => mainWindow,
       broadcastProfiles,
-      broadcastUpstreams,
       broadcastDiscovered,
       broadcastCodexState,
       syncTray
@@ -259,10 +255,12 @@ if (!gotSingleInstanceLock) {
 
     configManager = new CodexConfigManager(dataDir, store, (status) => {
       sendEventToRenderer(ipcEvents.codexConfigStateChanged, status);
+      proxyEngine?.emitStatus();
       syncTray();
     });
 
     proxyEngine = new ProxyEngine(store, logStore, {
+      getForwardTarget: () => configManager.getForwardTarget(),
       onStatusChanged: (status) => {
         sendEventToRenderer(ipcEvents.proxyStatusChanged, status);
         syncTray();
@@ -282,8 +280,6 @@ if (!gotSingleInstanceLock) {
       resolveSystemProxy: resolveElectronSystemProxy
     });
 
-    // Q6: Auto-import read-only upstream from Ready config.toml if upstream list is empty
-    configManager.autoImportInitialUpstreamIfNeeded();
     configManager.startWatching();
 
     if (settings.autoStartProxy) {
@@ -302,10 +298,14 @@ if (!gotSingleInstanceLock) {
       },
       onTakeoverConfig: async () => {
         try {
-          configManager.takeover({ syncOriginalToUpstream: true });
-          broadcastUpstreams();
-          if (proxyEngine.getStatus().state === 'waiting_upstream' && store.getActiveUpstream()) {
+          configManager.takeover();
+          if (
+            proxyEngine.getStatus().state === 'waiting_config' &&
+            configManager.getForwardTarget()
+          ) {
             await proxyEngine.start();
+          } else {
+            proxyEngine.emitStatus();
           }
         } catch (error) {
           console.error('Tray takeover failed:', error);

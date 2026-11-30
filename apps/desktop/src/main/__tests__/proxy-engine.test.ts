@@ -97,12 +97,6 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
       const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-proxy-e2e-'));
       const store = new AppStore(dataDir);
       store.updateSettings({ host: '127.0.0.1', port: freeProxyPort, recordBodyEnabled: true });
-      store.saveUpstream({
-        name: 'Local Mock',
-        baseUrl: `http://127.0.0.1:${upstreamPort}/v1`,
-        normalizedUrl: `http://127.0.0.1:${upstreamPort}/v1`,
-        setActive: true
-      });
 
       // Enable modelOverride on JetBrains built-in rule
       const jbRule = store.listRules().find((r) => r.id === BUILTIN_RULE_JETBRAINS_ID)!;
@@ -112,7 +106,12 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
       });
 
       const logStore = new LogStore(dataDir, 1000);
-      engine = new ProxyEngine(store, logStore);
+      engine = new ProxyEngine(store, logStore, {
+        getForwardTarget: () => ({
+          provider: 'mock_provider',
+          baseUrl: `http://127.0.0.1:${upstreamPort}/v1`
+        })
+      });
       const started = await engine.start();
       assert.equal(started.running, true);
       const proxyPort = started.port;

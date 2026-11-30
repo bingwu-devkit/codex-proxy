@@ -7,7 +7,6 @@ export const desktopQueryKeys = {
   proxyStatus: ['proxy', 'status'] as const,
   codexConfig: ['codexConfig', 'inspect'] as const,
   codexBackups: ['codexConfig', 'backups'] as const,
-  upstreams: ['upstreams', 'list'] as const,
   rules: ['rules', 'list'] as const,
   discovered: ['rules', 'discovered'] as const,
   profiles: ['profiles', 'list'] as const,
@@ -38,14 +37,6 @@ export function useCodexBackups() {
   return useQuery({
     queryKey: desktopQueryKeys.codexBackups,
     queryFn: () => window.desktop.codexConfig.listBackups(),
-    staleTime: 30_000
-  });
-}
-
-export function useUpstreams() {
-  return useQuery({
-    queryKey: desktopQueryKeys.upstreams,
-    queryFn: () => window.desktop.upstreams.list(),
     staleTime: 30_000
   });
 }
@@ -110,7 +101,6 @@ export function useLogDetail(id: string | null) {
 
 /**
  * Bridges Electron main-process push events into TanStack Query cache.
- * Mounted once in DesktopAppShell.
  */
 export function useDesktopEventSync() {
   const queryClient = useQueryClient();
@@ -135,9 +125,6 @@ export function useDesktopEventSync() {
       window.desktop.events.onCodexConfigStateChanged((status) => {
         queryClient.setQueryData(desktopQueryKeys.codexConfig, status);
         void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
-      }),
-      window.desktop.events.onUpstreamsUpdated((upstreams) => {
-        queryClient.setQueryData(desktopQueryKeys.upstreams, upstreams);
       }),
       window.desktop.events.onProfilesUpdated((profiles) => {
         queryClient.setQueryData(desktopQueryKeys.profiles, profiles);

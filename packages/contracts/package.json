@@ -7,7 +7,6 @@
     "./proxy": "./src/proxy.ts",
     "./profiles": "./src/profiles.ts",
     "./rules": "./src/rules.ts",
-    "./upstreams": "./src/upstreams.ts",
     "./codex-config": "./src/codex-config.ts",
     "./logs": "./src/logs.ts",
     "./settings": "./src/settings.ts",

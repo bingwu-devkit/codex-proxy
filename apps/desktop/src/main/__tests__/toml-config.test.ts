@@ -104,17 +104,22 @@ describe('CodexConfigManager takeover state machine', () => {
     try {
       manager.setCustomPath(configPath);
 
-      // Auto-import initial upstream (Q6) without modifying config.toml
-      const imported = manager.autoImportInitialUpstreamIfNeeded();
-      assert.equal(imported, true);
-      assert.equal(store.getActiveUpstream()?.baseUrl, 'https://upstream.example.com/v1');
+      // Forward target comes directly from Ready config.toml without modifying it
+      assert.deepEqual(manager.getForwardTarget(), {
+        provider: 'myrelay',
+        baseUrl: 'https://upstream.example.com/v1'
+      });
       assert.equal(fs.readFileSync(configPath, 'utf8'), initialToml);
 
       // Takeover
-      const takenOver = manager.takeover({ syncOriginalToUpstream: true });
+      const takenOver = manager.takeover();
       assert.equal(takenOver.state, 'TakenOver');
       assert.equal(takenOver.currentBaseUrl, 'http://127.0.0.1:8787');
       assert.equal(takenOver.originalBaseUrl, 'https://upstream.example.com/v1');
+      assert.deepEqual(manager.getForwardTarget(), {
+        provider: 'myrelay',
+        baseUrl: 'https://upstream.example.com/v1'
+      });
       assert.equal(manager.listBackups().length, 1);
 
       // Unrelated edits by Codex CLI/App (e.g. changing model or adding [projects.*]) MUST stay TakenOver
@@ -131,7 +136,7 @@ describe('CodexConfigManager takeover state machine', () => {
       assert.equal(synced.originalBaseUrl, 'https://upstream.example.com/v1');
       assert.ok(fs.readFileSync(configPath, 'utf8').includes('trust_level = "trusted"'));
 
-      // External edit -> ExternalModified, blocks silent restore
+      // External edit changing base_url -> ExternalModified, blocks silent restore
       const externalToml = fs
         .readFileSync(configPath, 'utf8')
         .replace('http://127.0.0.1:9898', 'https://manual-edit.example.com/v1');
@@ -141,9 +146,17 @@ describe('CodexConfigManager takeover state machine', () => {
       assert.equal(conflicted.state, 'ExternalModified');
       assert.throws(() => manager.restore());
 
-      // Rollback from backup snapshot restores exact original file byte-for-byte
-      const backupId = manager.listBackups()[0].id;
-      const rolledBack = manager.rollbackBackup(backupId);
+      // One-click retake_over picks up new external base_url as the new forward target
+      const retaken = manager.resolveConflict({ resolution: 'retake_over' });
+      assert.equal(retaken.state, 'TakenOver');
+      assert.deepEqual(manager.getForwardTarget(), {
+        provider: 'myrelay',
+        baseUrl: 'https://manual-edit.example.com/v1'
+      });
+
+      // Rollback from initial backup snapshot restores exact original file byte-for-byte
+      const initialBackup = manager.listBackups().at(-1)!;
+      const rolledBack = manager.rollbackBackup(initialBackup.id);
       assert.equal(rolledBack.state, 'Ready');
       assert.equal(fs.readFileSync(configPath, 'utf8'), initialToml);
     } finally {

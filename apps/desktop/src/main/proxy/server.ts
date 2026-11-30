@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream';
 import type { LogEntryDetail, LogEntrySummary } from '@codex-proxy/contracts/logs';
-import type { ProxyState, ProxyStatus } from '@codex-proxy/contracts/proxy';
+import type { ConnectivityCheck, ProxyState, ProxyStatus } from '@codex-proxy/contracts/proxy';
 import type { DiscoveredClient } from '@codex-proxy/contracts/rules';
 import {
   BODY_TRUNCATE_BYTES,
@@ -115,7 +115,13 @@ function formatBindError(host: string, port: number, error: NodeJS.ErrnoExceptio
   }
 }
 
+export interface ForwardTarget {
+  provider: string;
+  baseUrl: string;
+}
+
 export interface ProxyEngineHooks {
+  getForwardTarget: () => ForwardTarget | null;
   onStatusChanged?: (status: ProxyStatus) => void;
   onLogAdded?: (entry: LogEntrySummary) => void;
   onLogUpdated?: (entry: LogEntrySummary) => void;
@@ -133,11 +139,12 @@ export class ProxyEngine {
   private activeHost: string;
   private activePort: number;
   private pendingPortSync = false;
+  private lastConnectivityCheck: ConnectivityCheck | null = null;
 
   constructor(
     private readonly store: AppStore,
     private readonly logStore: LogStore,
-    private readonly hooks: ProxyEngineHooks = {}
+    private readonly hooks: ProxyEngineHooks
   ) {
     const settings = store.getSettings();
     this.activeHost = settings.host;
@@ -149,9 +156,14 @@ export class ProxyEngine {
     this.emitStatus();
   }
 
+  setLastConnectivityCheck(check: ConnectivityCheck | null): void {
+    this.lastConnectivityCheck = check;
+    this.emitStatus();
+  }
+
   getStatus(): ProxyStatus {
     const settings = this.store.getSettings();
-    const activeUpstream = this.store.getActiveUpstream();
+    const target = this.hooks.getForwardTarget();
     const host = this.server ? this.activeHost : settings.host;
     const port = this.server ? this.activePort : settings.port;
 
@@ -161,9 +173,9 @@ export class ProxyEngine {
       host,
       port,
       listenUrl: formatListenUrl(host, port),
-      activeUpstreamId: activeUpstream?.id ?? null,
-      activeUpstreamName: activeUpstream?.name ?? null,
-      activeUpstreamUrl: activeUpstream?.baseUrl ?? null,
+      targetProvider: target?.provider ?? null,
+      targetBaseUrl: target?.baseUrl ?? null,
+      lastConnectivityCheck: this.lastConnectivityCheck ? { ...this.lastConnectivityCheck } : null,
       startedAt: this.startedAt,
       errorMessage: this.errorMessage,
       errorCode: this.errorCode,
@@ -181,9 +193,9 @@ export class ProxyEngine {
       return this.getStatus();
     }
 
-    const activeUpstream = this.store.getActiveUpstream();
-    if (!activeUpstream) {
-      this.state = 'waiting_upstream';
+    const target = this.hooks.getForwardTarget();
+    if (!target) {
+      this.state = 'waiting_config';
       this.errorMessage = null;
       this.errorCode = null;
       this.emitStatus();
@@ -250,7 +262,7 @@ export class ProxyEngine {
 
   async stop(): Promise<ProxyStatus> {
     if (!this.server) {
-      this.state = this.store.getActiveUpstream() ? 'stopped' : 'waiting_upstream';
+      this.state = this.hooks.getForwardTarget() ? 'stopped' : 'waiting_config';
       this.startedAt = null;
       this.emitStatus();
       return this.getStatus();
@@ -283,22 +295,26 @@ export class ProxyEngine {
     const method = (request.method ?? 'GET').toUpperCase();
     const incomingUrl = request.url ?? '/';
     const settings = this.store.getSettings();
-    const activeUpstream = this.store.getActiveUpstream();
+    const target = this.hooks.getForwardTarget();
 
     const rawBeforeHeaders = normalizeAndRedactHeaders(request.headers);
     const originator = headerValueToString(request.headers.originator).trim();
     const userAgent = headerValueToString(request.headers['user-agent']).trim();
 
-    if (!activeUpstream) {
-      sendJsonError(response, 503, 'Codex Proxy 尚未配置激活的上游中转站');
+    if (!target) {
+      sendJsonError(
+        response,
+        503,
+        'Codex Proxy 未检测到有效的目标 base_url，请先在 ~/.codex/config.toml 完成配置'
+      );
       return;
     }
 
     let upstreamBase: URL;
     try {
-      upstreamBase = new URL(activeUpstream.baseUrl);
+      upstreamBase = new URL(target.baseUrl);
     } catch {
-      sendJsonError(response, 500, '当前激活的上游 Base URL 无效');
+      sendJsonError(response, 500, '当前 config.toml 中的目标 base_url 格式无效');
       return;
     }
 

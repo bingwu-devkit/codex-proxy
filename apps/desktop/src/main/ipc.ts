@@ -4,8 +4,7 @@ import { app, dialog, shell, type BrowserWindow, type WebContents } from 'electr
 import {
   codexBackupIdSchema,
   codexResolveConflictInputSchema,
-  codexSetPathInputSchema,
-  codexTakeoverInputSchema
+  codexSetPathInputSchema
 } from '@codex-proxy/contracts/codex-config';
 import {
   ipcChannels,
@@ -22,11 +21,6 @@ import {
   ruleTestInputSchema
 } from '@codex-proxy/contracts/rules';
 import { appSettingsUpdateSchema } from '@codex-proxy/contracts/settings';
-import {
-  upstreamIdSchema,
-  upstreamSaveSchema,
-  upstreamTestInputSchema
-} from '@codex-proxy/contracts/upstreams';
 import { z } from 'zod';
 import {
   type CodexConfigManager,
@@ -43,7 +37,7 @@ import type { ProxyEngine } from './proxy/server';
 import type { LogStore } from './storage/log-store';
 import type { AppStore } from './storage/store';
 import { atomicWriteFileSync } from './utils/atomic-fs';
-import { validateCustomProxyUrl, validateUpstreamUrl } from './utils/url-validation';
+import { validateCustomProxyUrl } from './utils/url-validation';
 
 export interface MainServices {
   dataDir: string;
@@ -53,7 +47,6 @@ export interface MainServices {
   configManager: CodexConfigManager;
   getWindow: () => BrowserWindow | null;
   broadcastProfiles: () => void;
-  broadcastUpstreams: () => void;
   broadcastDiscovered: () => void;
   broadcastCodexState: () => void;
   syncTray: () => void;
@@ -88,6 +81,19 @@ export function registerIpcHandlers(
       effectivePreview: computeProfileEffectivePreview(p)
     }));
 
+  const maybeAutoStartWhenReady = async () => {
+    const settings = store.getSettings();
+    if (
+      settings.autoStartProxy &&
+      proxyEngine.getStatus().state === 'waiting_config' &&
+      configManager.getForwardTarget()
+    ) {
+      await proxyEngine.start();
+    } else {
+      proxyEngine.emitStatus();
+    }
+  };
+
   // ---- Proxy ----
   const proxyApi: DesktopApi['proxy'] = {
     status: async () => proxyEngine.getStatus(),
@@ -111,6 +117,20 @@ export function registerIpcHandlers(
       proxyEngine.setPendingPortSync(false);
       services.syncTray();
       return status;
+    },
+    testConnectivity: async () => {
+      const target = configManager.getForwardTarget();
+      if (!target) {
+        throw new Error('当前未检测到有效的 config.toml 目标 base_url，无法执行连通性探测');
+      }
+      const settings = store.getSettings();
+      const check = await testUpstreamConnectivity(
+        target.baseUrl,
+        settings,
+        resolveElectronSystemProxy
+      );
+      proxyEngine.setLastConnectivityCheck(check);
+      return check;
     }
   };
 
@@ -119,6 +139,7 @@ export function registerIpcHandlers(
   handle(ipcChannels.proxy.stop, optionalSchema, () => proxyApi.stop());
   handle(ipcChannels.proxy.restart, optionalSchema, () => proxyApi.restart());
   handle(ipcChannels.proxy.syncPortToCodex, optionalSchema, () => proxyApi.syncPortToCodex());
+  handle(ipcChannels.proxy.testConnectivity, optionalSchema, () => proxyApi.testConnectivity());
 
   // ---- Rules ----
   handle(ipcChannels.rules.list, optionalSchema, () => store.listRules());
@@ -161,108 +182,38 @@ export function registerIpcHandlers(
     return { ...updated, effectivePreview: computeProfileEffectivePreview(updated) };
   });
 
-  // ---- Upstreams ----
-  handle(ipcChannels.upstreams.list, optionalSchema, () => store.listUpstreams());
-  handle(ipcChannels.upstreams.save, upstreamSaveSchema, async (input) => {
-    const settings = store.getSettings();
-    const validation = validateUpstreamUrl(input.baseUrl, settings.host, settings.port);
-    if (!validation.ok) {
-      throw new Error(validation.error);
-    }
-    const hadNoUpstream = store.getActiveUpstream() === null;
-    const saved = store.saveUpstream({
-      ...input,
-      normalizedUrl: validation.normalized
-    });
-    services.broadcastUpstreams();
-    if (hadNoUpstream && settings.autoStartProxy && proxyEngine.getStatus().state === 'waiting_upstream') {
-      await proxyEngine.start();
-    } else {
-      proxyEngine.emitStatus();
-    }
-    services.syncTray();
-    return saved;
-  });
-  handle(ipcChannels.upstreams.delete, upstreamIdSchema, (id) => {
-    store.deleteUpstream(id);
-    services.broadcastUpstreams();
-    proxyEngine.emitStatus();
-  });
-  handle(ipcChannels.upstreams.setActive, upstreamIdSchema, async (id) => {
-    const list = store.setActiveUpstream(id);
-    services.broadcastUpstreams();
-    if (proxyEngine.getStatus().state === 'waiting_upstream' && store.getSettings().autoStartProxy) {
-      await proxyEngine.start();
-    } else {
-      proxyEngine.emitStatus();
-    }
-    services.syncTray();
-    return list;
-  });
-  handle(ipcChannels.upstreams.test, upstreamTestInputSchema, async (input) => {
-    const settings = store.getSettings();
-    let targetUrl = input.baseUrl?.trim() ?? '';
-    if (!targetUrl && input.id) {
-      const found = store.listUpstreams().find((u) => u.id === input.id);
-      if (!found) throw new Error('未找到指定的上游配置');
-      targetUrl = found.baseUrl;
-    }
-    const validation = validateUpstreamUrl(targetUrl, settings.host, settings.port);
-    if (!validation.ok) {
-      throw new Error(validation.error);
-    }
-    const check = await testUpstreamConnectivity(
-      validation.normalized,
-      settings,
-      resolveElectronSystemProxy
-    );
-    if (input.id) {
-      store.updateUpstreamCheck(input.id, check);
-      services.broadcastUpstreams();
-    }
-    return check;
-  });
-
   // ---- Codex Config ----
-  handle(ipcChannels.codexConfig.inspect, optionalSchema, () => {
+  handle(ipcChannels.codexConfig.inspect, optionalSchema, async () => {
     const status = configManager.inspect();
+    await maybeAutoStartWhenReady();
     services.syncTray();
     return status;
   });
-  handle(ipcChannels.codexConfig.setPath, codexSetPathInputSchema, (input) => {
+  handle(ipcChannels.codexConfig.setPath, codexSetPathInputSchema, async (input) => {
     const status = configManager.setCustomPath(input.path);
+    proxyEngine.setLastConnectivityCheck(null);
+    await maybeAutoStartWhenReady();
     services.syncTray();
     return status;
   });
-  handle(ipcChannels.codexConfig.takeover, codexTakeoverInputSchema.optional(), async (input) => {
-    const status = configManager.takeover({
-      syncOriginalToUpstream: input?.syncOriginalToUpstream ?? true
-    });
-    services.broadcastUpstreams();
-    if (proxyEngine.getStatus().state === 'waiting_upstream' && store.getActiveUpstream()) {
-      await proxyEngine.start();
-    } else {
-      proxyEngine.emitStatus();
-    }
+  handle(ipcChannels.codexConfig.takeover, optionalSchema, async () => {
+    const status = configManager.takeover();
+    await maybeAutoStartWhenReady();
     services.syncTray();
     return status;
   });
   handle(ipcChannels.codexConfig.restore, optionalSchema, () => {
     const status = configManager.restore();
     proxyEngine.setPendingPortSync(false);
+    proxyEngine.emitStatus();
     services.syncTray();
     return status;
   });
-  handle(ipcChannels.codexConfig.writeActiveUpstream, optionalSchema, () => {
-    const status = configManager.writeActiveUpstreamAndRelease();
-    proxyEngine.setPendingPortSync(false);
-    services.syncTray();
-    return status;
-  });
-  handle(ipcChannels.codexConfig.resolveConflict, codexResolveConflictInputSchema, (input) => {
+  handle(ipcChannels.codexConfig.resolveConflict, codexResolveConflictInputSchema, async (input) => {
     const status = configManager.resolveConflict(input);
     proxyEngine.setPendingPortSync(false);
-    services.broadcastUpstreams();
+    proxyEngine.setLastConnectivityCheck(null);
+    await maybeAutoStartWhenReady();
     services.syncTray();
     return status;
   });
@@ -270,9 +221,11 @@ export function registerIpcHandlers(
   handle(ipcChannels.codexConfig.previewBackup, codexBackupIdSchema, (id) =>
     configManager.previewBackup(id)
   );
-  handle(ipcChannels.codexConfig.rollbackBackup, codexBackupIdSchema, (id) => {
+  handle(ipcChannels.codexConfig.rollbackBackup, codexBackupIdSchema, async (id) => {
     const status = configManager.rollbackBackup(id);
     proxyEngine.setPendingPortSync(false);
+    proxyEngine.setLastConnectivityCheck(null);
+    await maybeAutoStartWhenReady();
     services.syncTray();
     return status;
   });
@@ -312,7 +265,10 @@ export function registerIpcHandlers(
   handle(ipcChannels.settings.update, appSettingsUpdateSchema, async (patch) => {
     const prev = store.getSettings();
 
-    if (patch.outboundProxyMode === 'custom' || (prev.outboundProxyMode === 'custom' && patch.customOutboundProxyUrl !== undefined)) {
+    if (
+      patch.outboundProxyMode === 'custom' ||
+      (prev.outboundProxyMode === 'custom' && patch.customOutboundProxyUrl !== undefined)
+    ) {
       const candidateUrl = patch.customOutboundProxyUrl ?? prev.customOutboundProxyUrl;
       const mode = patch.outboundProxyMode ?? prev.outboundProxyMode;
       if (mode === 'custom') {

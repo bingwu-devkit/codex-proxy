@@ -99,7 +99,7 @@ export default function AppSidebar() {
                       {discoveredCount}
                     </SidebarMenuBadge>
                   )}
-                  {item.to === '/upstreams' && hasConfigWarning && (
+                  {item.to === '/overview' && hasConfigWarning && (
                     <SidebarMenuBadge>
                       <StatusDot tone='warning' pulse />
                     </SidebarMenuBadge>

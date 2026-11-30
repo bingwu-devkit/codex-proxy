@@ -4,8 +4,7 @@ import type {
   CodexBackupSnapshot,
   CodexConfigStatus,
   CodexResolveConflictInput,
-  CodexSetPathInput,
-  CodexTakeoverInput
+  CodexSetPathInput
 } from './codex-config';
 import type {
   LogEntryDetail,
@@ -15,7 +14,7 @@ import type {
   LogQueryResult
 } from './logs';
 import type { ImpersonationProfile, ImpersonationProfileSave } from './profiles';
-import type { ProxyStatus } from './proxy';
+import type { ConnectivityCheck, ProxyStatus } from './proxy';
 import type {
   ClientRule,
   ClientRuleSave,
@@ -24,7 +23,6 @@ import type {
   RuleTestResult
 } from './rules';
 import type { AppSettings, AppSettingsUpdate } from './settings';
-import type { Upstream, UpstreamLastCheck, UpstreamSave, UpstreamTestInput } from './upstreams';
 
 export const emptyInputSchema = z.undefined();
 export const openPathInputSchema = z.object({
@@ -38,7 +36,8 @@ export const ipcChannels = {
     start: 'proxy:start',
     stop: 'proxy:stop',
     restart: 'proxy:restart',
-    syncPortToCodex: 'proxy:syncPortToCodex'
+    syncPortToCodex: 'proxy:syncPortToCodex',
+    testConnectivity: 'proxy:testConnectivity'
   },
   rules: {
     list: 'rules:list',
@@ -55,19 +54,11 @@ export const ipcChannels = {
     save: 'profiles:save',
     resetLearned: 'profiles:resetLearned'
   },
-  upstreams: {
-    list: 'upstreams:list',
-    save: 'upstreams:save',
-    delete: 'upstreams:delete',
-    setActive: 'upstreams:setActive',
-    test: 'upstreams:test'
-  },
   codexConfig: {
     inspect: 'codexConfig:inspect',
     setPath: 'codexConfig:setPath',
     takeover: 'codexConfig:takeover',
     restore: 'codexConfig:restore',
-    writeActiveUpstream: 'codexConfig:writeActiveUpstream',
     resolveConflict: 'codexConfig:resolveConflict',
     listBackups: 'codexConfig:listBackups',
     previewBackup: 'codexConfig:previewBackup',
@@ -95,7 +86,6 @@ export const ipcEvents = {
   proxyStatusChanged: 'proxy:statusChanged',
   rulesDiscoveredUpdated: 'rules:discoveredUpdated',
   profilesUpdated: 'profiles:updated',
-  upstreamsUpdated: 'upstreams:updated',
   codexConfigStateChanged: 'codexConfig:stateChanged',
   logsEntryAdded: 'logs:entryAdded',
   logsEntryUpdated: 'logs:entryUpdated',
@@ -118,6 +108,7 @@ export interface DesktopApi {
     stop: () => Promise<ProxyStatus>;
     restart: () => Promise<ProxyStatus>;
     syncPortToCodex: () => Promise<CodexConfigStatus>;
+    testConnectivity: () => Promise<ConnectivityCheck>;
   };
   rules: {
     list: () => Promise<ClientRule[]>;
@@ -134,19 +125,11 @@ export interface DesktopApi {
     save: (input: ImpersonationProfileSave) => Promise<ImpersonationProfile>;
     resetLearned: (id: string) => Promise<ImpersonationProfile>;
   };
-  upstreams: {
-    list: () => Promise<Upstream[]>;
-    save: (input: UpstreamSave) => Promise<Upstream>;
-    delete: (id: string) => Promise<void>;
-    setActive: (id: string) => Promise<Upstream[]>;
-    test: (input: UpstreamTestInput) => Promise<UpstreamLastCheck>;
-  };
   codexConfig: {
     inspect: () => Promise<CodexConfigStatus>;
     setPath: (input: CodexSetPathInput) => Promise<CodexConfigStatus>;
-    takeover: (input?: CodexTakeoverInput) => Promise<CodexConfigStatus>;
+    takeover: () => Promise<CodexConfigStatus>;
     restore: () => Promise<CodexConfigStatus>;
-    writeActiveUpstream: () => Promise<CodexConfigStatus>;
     resolveConflict: (input: CodexResolveConflictInput) => Promise<CodexConfigStatus>;
     listBackups: () => Promise<CodexBackupSnapshot[]>;
     previewBackup: (id: string) => Promise<CodexBackupPreview>;
@@ -172,7 +155,6 @@ export interface DesktopApi {
     onProxyStatusChanged: (cb: (status: ProxyStatus) => void) => Unsubscribe;
     onDiscoveredUpdated: (cb: (clients: DiscoveredClient[]) => void) => Unsubscribe;
     onProfilesUpdated: (cb: (profiles: ImpersonationProfile[]) => void) => Unsubscribe;
-    onUpstreamsUpdated: (cb: (upstreams: Upstream[]) => void) => Unsubscribe;
     onCodexConfigStateChanged: (cb: (status: CodexConfigStatus) => void) => Unsubscribe;
     onLogEntryAdded: (cb: (entry: LogEntrySummary) => void) => Unsubscribe;
     onLogEntryUpdated: (cb: (entry: LogEntrySummary) => void) => Unsubscribe;

@@ -1,5 +1,14 @@
 import { z } from 'zod';
 
+export const connectivityCheckSchema = z.object({
+  ok: z.boolean(),
+  reachable: z.boolean(),
+  statusCode: z.number().int().nullable(),
+  latencyMs: z.number().int().nonnegative().nullable(),
+  message: z.string(),
+  checkedAt: z.string()
+});
+
 export const proxyStatsSchema = z.object({
   sessionTotal: z.number().int().nonnegative(),
   sessionRewritten: z.number().int().nonnegative(),
@@ -11,7 +20,7 @@ export const proxyStatsSchema = z.object({
   todayError: z.number().int().nonnegative()
 });
 
-export const proxyStateSchema = z.enum(['running', 'stopped', 'waiting_upstream', 'error']);
+export const proxyStateSchema = z.enum(['running', 'stopped', 'waiting_config', 'error']);
 
 export const proxyStatusSchema = z.object({
   running: z.boolean(),
@@ -19,9 +28,9 @@ export const proxyStatusSchema = z.object({
   host: z.string(),
   port: z.number().int().min(1).max(65535),
   listenUrl: z.string(),
-  activeUpstreamId: z.string().nullable(),
-  activeUpstreamName: z.string().nullable(),
-  activeUpstreamUrl: z.string().nullable(),
+  targetProvider: z.string().nullable(),
+  targetBaseUrl: z.string().nullable(),
+  lastConnectivityCheck: connectivityCheckSchema.nullable(),
   startedAt: z.string().nullable(),
   errorMessage: z.string().nullable(),
   errorCode: z.string().nullable(),
@@ -29,6 +38,7 @@ export const proxyStatusSchema = z.object({
   stats: proxyStatsSchema
 });
 
+export type ConnectivityCheck = z.infer<typeof connectivityCheckSchema>;
 export type ProxyStats = z.infer<typeof proxyStatsSchema>;
 export type ProxyState = z.infer<typeof proxyStateSchema>;
 export type ProxyStatus = z.infer<typeof proxyStatusSchema>;

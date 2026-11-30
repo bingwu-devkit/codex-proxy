@@ -389,26 +389,33 @@ export class CodexConfigManager {
   }
 
   /**
-   * Q6: On first startup when upstream list is empty, auto-import valid base_url
-   * from Ready config.toml read-only (never touching config.toml).
+   * Resolves the sole upstream forwarding target directly from ~/.codex/config.toml
+   * (or from the active takeover backup record when TakenOver).
    */
-  autoImportInitialUpstreamIfNeeded(): boolean {
-    if (this.store.listUpstreams().length > 0) return false;
+  getForwardTarget(): { provider: string; baseUrl: string } | null {
     const status = this.inspect();
-    if (status.state !== 'Ready' || !status.currentBaseUrl || !status.activeProvider) {
-      return false;
-    }
     const settings = this.store.getSettings();
-    const validation = validateUpstreamUrl(status.currentBaseUrl, settings.host, settings.port);
-    if (!validation.ok) return false;
 
-    this.store.saveUpstream({
-      name: `${status.activeProvider} (来自 config.toml)`,
-      baseUrl: validation.normalized,
-      normalizedUrl: validation.normalized,
-      setActive: true
-    });
-    return true;
+    const tryCandidate = (provider: string | null, rawUrl: string | null) => {
+      if (!provider || !rawUrl) return null;
+      const check = validateUpstreamUrl(rawUrl, settings.host, settings.port);
+      if (!check.ok) return null;
+      return { provider, baseUrl: check.normalized };
+    };
+
+    if (status.state === 'TakenOver') {
+      return tryCandidate(status.activeProvider, status.originalBaseUrl);
+    }
+    if (status.state === 'Ready') {
+      return tryCandidate(status.activeProvider, status.currentBaseUrl);
+    }
+    if (status.state === 'ExternalModified') {
+      return (
+        tryCandidate(status.activeProvider, status.originalBaseUrl) ??
+        tryCandidate(status.activeProvider, status.currentBaseUrl)
+      );
+    }
+    return null;
   }
 
   setCustomPath(newPath: string | null): CodexConfigStatus {
@@ -421,8 +428,7 @@ export class CodexConfigManager {
     return status;
   }
 
-  takeover(options: { syncOriginalToUpstream?: boolean } = {}): CodexConfigStatus {
-    const syncOriginal = options.syncOriginalToUpstream ?? true;
+  takeover(): CodexConfigStatus {
     const currentStatus = this.inspect();
 
     if (currentStatus.state !== 'Ready') {
@@ -434,38 +440,26 @@ export class CodexConfigManager {
     const configPath = currentStatus.configPath;
     const providerName = currentStatus.activeProvider!;
     const originalBaseUrl = currentStatus.currentBaseUrl!;
-    const localProxyBaseUrl = this.getExpectedLocalBaseUrl();
     const settings = this.store.getSettings();
 
-    // 1. Auto-sync original base_url to Upstreams if needed
-    if (syncOriginal || this.store.listUpstreams().length === 0) {
-      const validation = validateUpstreamUrl(originalBaseUrl, settings.host, settings.port);
-      if (validation.ok) {
-        const existing = this.store.findUpstreamByUrl(validation.normalized);
-        if (!existing) {
-          this.store.saveUpstream({
-            name: `${providerName} (来自 config.toml)`,
-            baseUrl: validation.normalized,
-            normalizedUrl: validation.normalized,
-            setActive: this.store.getActiveUpstream() === null
-          });
-        } else if (this.store.getActiveUpstream() === null) {
-          this.store.setActiveUpstream(existing.id);
-        }
-      }
+    const validation = validateUpstreamUrl(originalBaseUrl, settings.host, settings.port);
+    if (!validation.ok) {
+      throw new Error(`config.toml 中的原始 base_url 校验失败：${validation.error}`);
     }
 
-    // 2. Read raw file & persist backup BEFORE modifying
+    const localProxyBaseUrl = this.getExpectedLocalBaseUrl();
+
+    // 1. Read raw file & persist backup BEFORE modifying
     const beforeContent = fs.readFileSync(configPath, 'utf8');
     const beforeHash = sha256(beforeContent);
     const snapshot = this.saveBackupSnapshot({
       content: beforeContent,
       reason: '接管前自动备份',
       providerName,
-      originalBaseUrl
+      originalBaseUrl: validation.normalized
     });
 
-    // 3. Losslessly replace only base_url inside target provider section
+    // 2. Losslessly replace only base_url inside target provider section
     const afterContent = replaceProviderBaseUrlLossless(
       beforeContent,
       providerName,
@@ -478,7 +472,7 @@ export class CodexConfigManager {
       active: true,
       configPath,
       providerName,
-      originalBaseUrl,
+      originalBaseUrl: validation.normalized,
       localProxyBaseUrl,
       beforeHash,
       afterHash,
@@ -519,35 +513,6 @@ export class CodexConfigManager {
     );
 
     atomicWriteFileSync(configPath, restoredContent);
-    this.writeTakeoverRecord(null);
-    const nextStatus = this.inspect();
-    this.onStateChanged?.(nextStatus);
-    return nextStatus;
-  }
-
-  writeActiveUpstreamAndRelease(): CodexConfigStatus {
-    const record = this.readTakeoverRecord();
-    if (!record) {
-      throw new Error('当前没有活跃的接管记录');
-    }
-
-    const activeUpstream = this.store.getActiveUpstream();
-    if (!activeUpstream) {
-      throw new Error('当前没有激活的上游中转站可写回');
-    }
-
-    const status = this.inspect();
-    if (status.state === 'ExternalModified') {
-      throw new Error('检测到 config.toml 已被外部修改，请先处理冲突再写回');
-    }
-
-    const currentContent = fs.readFileSync(record.configPath, 'utf8');
-    const nextContent = replaceProviderBaseUrlLossless(
-      currentContent,
-      record.providerName,
-      activeUpstream.baseUrl
-    );
-    atomicWriteFileSync(record.configPath, nextContent);
     this.writeTakeoverRecord(null);
     const nextStatus = this.inspect();
     this.onStateChanged?.(nextStatus);
@@ -613,7 +578,7 @@ export class CodexConfigManager {
 
     // retake_over based on new external file
     this.writeTakeoverRecord(null);
-    return this.takeover({ syncOriginalToUpstream: true });
+    return this.takeover();
   }
 
   listBackups(): CodexBackupSnapshot[] {
