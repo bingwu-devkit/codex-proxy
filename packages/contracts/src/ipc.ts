@@ -4,24 +4,24 @@ import type {
   CodexConfigStatus,
   CodexResolveConflictInput,
   CodexSetPathInput
-} from './codex-config';
+} from './codex-config.js';
 import type {
   LogEntryDetail,
   LogEntrySummary,
   LogExportResult,
   LogQueryInput,
   LogQueryResult
-} from './logs';
-import type { ImpersonationProfile, ImpersonationProfileSave } from './profiles';
-import type { ConnectivityCheck, ProxyStatus } from './proxy';
+} from './logs.js';
+import type { ImpersonationProfile, ImpersonationProfileSave } from './profiles.js';
+import type { ConnectivityCheck, ProxyStatus } from './proxy.js';
 import type {
   ClientRule,
   ClientRuleSave,
   DiscoveredClient,
   RuleTestInput,
   RuleTestResult
-} from './rules';
-import type { AppSettings, AppSettingsUpdate } from './settings';
+} from './rules.js';
+import type { AppSettings, AppSettingsUpdate } from './settings.js';
 
 export const emptyInputSchema = z.undefined();
 export const openPathInputSchema = z.object({
