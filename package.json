@@ -1,6 +1,16 @@
 {
   "name": "codex-proxy",
   "private": true,
+  "description": "Codex Proxy local forwarding desktop console and shared contracts monorepo",
+  "homepage": "https://github.com/bingwu-devkit/codex-proxy#readme",
+  "bugs": {
+    "url": "https://github.com/bingwu-devkit/codex-proxy/issues"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bingwu-devkit/codex-proxy.git"
+  },
   "scripts": {
     "dev": "turbo run dev --filter=@codex-proxy/desktop",
     "start": "turbo run start --filter=@codex-proxy/desktop",
@@ -12,9 +22,15 @@
     "lint:deprecated": "oxlint --type-aware -A all -D typescript/no-deprecated --ignore-pattern \"**/components/ui/**\" --ignore-pattern \"**/components/data-table/**\" --ignore-pattern \"**/hooks/use-data-table.ts\" apps/desktop/src/renderer/src",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt --write .",
-    "format:check": "oxfmt --check ."
+    "format:check": "oxfmt --check .",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "release:publish": "pnpm run build && pnpm -r publish --access public --no-git-checks && changeset tag",
+    "release:ci": "pnpm run build && pnpm -r publish --access public --provenance --no-git-checks && changeset tag"
   },
   "devDependencies": {
+    "@changesets/changelog-github": "catalog:",
+    "@changesets/cli": "catalog:",
     "oxfmt": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
