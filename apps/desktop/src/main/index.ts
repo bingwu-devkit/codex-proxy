@@ -5,11 +5,7 @@ import { ipcEvents } from '@codex-proxy/contracts/ipc';
 import { getAppInfo } from './app-info';
 import { renderBrandIconPng } from './brand-icon';
 import { registerIpcHandlers } from './ipc';
-import { resolveElectronSystemProxy } from './network/system-proxy';
-import { computeProfileEffectivePreview } from './proxy/rules-engine';
-import { ProxyEngine } from './proxy/server';
-import { LogStore } from './storage/log-store';
-import { AppStore } from './storage/store';
+import { Supervisor } from './supervisor';
 import { TrayManager } from './tray';
 import { AppUpdaterService } from './updater';
 
@@ -39,9 +35,7 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!gotSingleInstanceLock) {
   app.quit();
 } else {
-  let store: AppStore;
-  let logStore: LogStore;
-  let proxyEngine: ProxyEngine;
+  let proxy: Supervisor;
   let trayManager: TrayManager;
   let updater: AppUpdaterService;
 
@@ -53,27 +47,14 @@ if (!gotSingleInstanceLock) {
   };
 
   const syncTray = () => {
-    if (!trayManager || !proxyEngine) return;
-    trayManager.update(proxyEngine.getStatus(), updater?.getState());
-  };
-
-  const broadcastProfiles = () => {
-    const profiles = store.listProfiles().map((p) => ({
-      ...p,
-      effectivePreview: computeProfileEffectivePreview(p)
-    }));
-    sendEventToRenderer(ipcEvents.profilesUpdated, profiles);
-  };
-
-  const broadcastDiscovered = () => {
-    sendEventToRenderer(ipcEvents.rulesDiscoveredUpdated, store.listDiscoveredClients());
+    if (trayManager && proxy?.status) trayManager.update(proxy.status, updater?.getState());
   };
 
   const cleanupBeforeExit = async () => {
     isQuitting = true;
     updater?.cancelStartupCheck();
     try {
-      await proxyEngine?.stop({ forceAfterMs: 2_000 });
+      await proxy?.shutdown();
     } catch {
       // ignore stop error during exit
     }
@@ -123,14 +104,11 @@ if (!gotSingleInstanceLock) {
     registerIpcHandlers(window.webContents, isRendererUrl, {
       dataDir: app.getPath('userData'),
       appInfo: getAppInfo(),
-      store,
-      logStore,
-      proxyEngine,
+      proxy,
       updater,
       getWindow: () => mainWindow,
       openExternal: openExternalHttpsUrl,
-      broadcastProfiles,
-      broadcastDiscovered,
+
       syncTray
     });
 
@@ -147,16 +125,20 @@ if (!gotSingleInstanceLock) {
       if (!isRendererUrl(event.url)) event.preventDefault();
     });
 
-    window.on('focus', () => {});
+    const visibility = () => proxy.setVisible(window.isVisible() && !window.isMinimized());
+    window.on('show', visibility);
+    window.on('hide', visibility);
+    window.on('minimize', () => proxy.setVisible(false));
+    window.on('restore', visibility);
 
     window.on('close', (event) => {
       if (isQuitting) return;
-      const settings = store.getSettings();
+      const settings = proxy.settings;
       if (settings.closeBehavior === 'minimize_to_tray') {
         event.preventDefault();
         window.hide();
         if (!settings.hasShownTrayHint) {
-          store.updateSettings({ hasShownTrayHint: true });
+          void proxy.updateSettings({ hasShownTrayHint: true }).catch(console.error);
           sendEventToRenderer(ipcEvents.trayMinimizedHint);
         }
         return;
@@ -210,30 +192,16 @@ if (!gotSingleInstanceLock) {
     const dataDir = app.getPath('userData');
     const appInfo = getAppInfo();
 
-    store = new AppStore(dataDir);
-    const settings = store.getSettings();
-    logStore = new LogStore(dataDir, settings.logRetentionLimit);
-
-    proxyEngine = new ProxyEngine(store, logStore, {
-      onStatusChanged: (status) => {
-        sendEventToRenderer(ipcEvents.proxyStatusChanged, status);
-        syncTray();
-      },
-      onLogAdded: (entry) => {
-        sendEventToRenderer(ipcEvents.logsEntryAdded, entry);
-      },
-      onLogUpdated: (entry) => {
-        sendEventToRenderer(ipcEvents.logsEntryUpdated, entry);
-      },
-      onDiscoveredUpdated: (clients) => {
-        sendEventToRenderer(ipcEvents.rulesDiscoveredUpdated, clients);
-      },
-      onProfileLearned: () => {
-        broadcastProfiles();
-      },
-      resolveSystemProxy: resolveElectronSystemProxy
+    proxy = new Supervisor(dataDir, (event, payload) => {
+      sendEventToRenderer(event, payload);
+      if (event === ipcEvents.proxyStatusChanged) syncTray();
     });
-
+    try {
+      await proxy.launch();
+    } catch (error) {
+      console.error(error);
+    }
+    const settings = proxy.settings;
     updater = new AppUpdaterService({
       appInfo,
       onStateChanged: (state) => {
@@ -242,24 +210,20 @@ if (!gotSingleInstanceLock) {
       }
     });
 
-    if (settings.autoStartProxy) {
-      await proxyEngine.start();
-    }
-
     trayManager = new TrayManager({
       onShowWindow: showMainWindow,
       onStartProxy: async () => {
-        await proxyEngine.start();
+        await proxy.control('start').catch(console.error);
         syncTray();
       },
       onStopProxy: async () => {
-        await proxyEngine.stop();
+        await proxy.control('stop').catch(console.error);
         syncTray();
       },
       onOpenUpdates: openUpdatesViewFromTray,
       onQuitApp: requestAppQuit
     });
-    trayManager.init(proxyEngine.getStatus(), updater.getState());
+    trayManager.init(proxy.status, updater.getState());
 
     const launchedMinimized = process.argv.includes('--minimized') || settings.startMinimizedToTray;
     createWindow(launchedMinimized);

@@ -178,8 +178,8 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
 
   const saveRetentionLimit = () => {
     const parsedLimit = Number(logRetentionLimit);
-    if (!Number.isInteger(parsedLimit) || parsedLimit < 500 || parsedLimit > 10000) {
-      toast.error('日志留存条数上限需在 500–10,000 之间');
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 500 || parsedLimit > 50000) {
+      toast.error('日志留存条数上限需在 500–50,000 之间');
       return;
     }
     updateMutation.mutate({ logRetentionLimit: parsedLimit });
@@ -328,13 +328,13 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
             <div className='grid grid-cols-1 gap-3 sm:grid-cols-12'>
               <div className='space-y-1.5 sm:col-span-6'>
                 <Label htmlFor='settings-retention' className='text-xs'>
-                  本地日志留存条数上限（500–10,000，超限按 FIFO 自动裁剪）
+                  本地日志上限（500–50,000 条，最长 7 天，目标容量 512 MiB）
                 </Label>
                 <Input
                   id='settings-retention'
                   type='number'
                   min={500}
-                  max={10000}
+                  max={50000}
                   step={100}
                   value={logRetentionLimit}
                   onChange={(e) => setLogRetentionLimit(e.target.value)}

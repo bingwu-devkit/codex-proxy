@@ -14,6 +14,7 @@ export const proxyStatsSchema = z.object({
   sessionRewritten: z.number().int().nonnegative(),
   sessionSuccess: z.number().int().nonnegative(),
   sessionError: z.number().int().nonnegative(),
+  todayPending: z.number().int().nonnegative().optional(),
   todayTotal: z.number().int().nonnegative(),
   todayRewritten: z.number().int().nonnegative(),
   todaySuccess: z.number().int().nonnegative(),
@@ -33,6 +34,21 @@ export const proxyStatusSchema = z.object({
   startedAt: z.string().nullable(),
   errorMessage: z.string().nullable(),
   errorCode: z.string().nullable(),
+  health: z
+    .object({
+      rss: z.number(),
+      active: z.number(),
+      streams: z.number(),
+      rps: z.number(),
+      lag: z.number(),
+      queued: z.number(),
+      dropped: z.number(),
+      omitted: z.number(),
+      databaseBytes: z.number(),
+      degraded: z.boolean(),
+      uptime: z.number()
+    })
+    .optional(),
   stats: proxyStatsSchema
 });
 

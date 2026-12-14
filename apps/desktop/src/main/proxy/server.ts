@@ -1,3 +1,5 @@
+import { capturePrefix, Budget, REWRITE_LIMIT, readForRewrite } from './body';
+import type { Readable } from 'node:stream';
 import { randomUUID } from 'node:crypto';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import { pipeline } from 'node:stream';
@@ -24,11 +26,7 @@ import {
   resolveEffectiveOutboundProxy,
   type SystemProxyResolver
 } from './outbound-transport';
-import {
-  applyProfileHeaders,
-  extractCapturedProfileHeaders,
-  matchClientRule
-} from './rules-engine';
+import { applyProfileHeaders, extractCapturedProfileHeaders } from './rules-engine';
 
 const HOP_BY_HOP_HEADERS = [
   'connection',
@@ -72,31 +70,6 @@ function sendJsonError(response: ServerResponse, statusCode: number, message: st
   response.end(JSON.stringify({ error: { message } }));
 }
 
-async function readStreamBuffer(
-  stream: IncomingMessage,
-  maxBytes?: number
-): Promise<{ buffer: Buffer; truncated: boolean }> {
-  const chunks: Buffer[] = [];
-  let total = 0;
-  let truncated = false;
-  for await (const chunk of stream) {
-    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    if (maxBytes !== undefined && total >= maxBytes) {
-      truncated = true;
-      continue;
-    }
-    if (maxBytes !== undefined && total + buf.length > maxBytes) {
-      chunks.push(buf.subarray(0, maxBytes - total));
-      total = maxBytes;
-      truncated = true;
-    } else {
-      chunks.push(buf);
-      total += buf.length;
-    }
-  }
-  return { buffer: Buffer.concat(chunks), truncated };
-}
-
 function formatBindError(host: string, port: number, error: NodeJS.ErrnoException): string {
   switch (error.code) {
     case 'EADDRINUSE':
@@ -120,6 +93,12 @@ export interface ProxyEngineHooks {
 }
 
 export class ProxyEngine {
+  active = 0;
+  streams = 0;
+  requests = 0;
+  private readonly rewriteBudget = new Budget();
+  private readonly recordingBudget = new Budget();
+  private draining = new Set<http.Server>();
   private server: http.Server | null = null;
   private state: ProxyState = 'stopped';
   private startedAt: string | null = null;
@@ -169,7 +148,13 @@ export class ProxyEngine {
   }
 
   async start(): Promise<ProxyStatus> {
-    if (this.server && this.state === 'running') {
+    const previous = this.server;
+    if (
+      this.server &&
+      this.state === 'running' &&
+      this.activeHost === this.store.getSettings().host &&
+      this.activePort === this.store.getSettings().port
+    ) {
       return this.getStatus();
     }
 
@@ -186,7 +171,18 @@ export class ProxyEngine {
     const port = settings.port;
 
     const server = http.createServer((request, response) => {
-      void this.handleRequest(request, response);
+      this.active++;
+      this.requests++;
+      const lifetime = new AbortController();
+      response.once('close', () => {
+        this.active--;
+        lifetime.abort();
+      });
+      void this.handleRequest(request, response, lifetime.signal).catch((error) => {
+        console.error(error);
+        if (response.headersSent) response.destroy();
+        else sendJsonError(response, 500, '代理处理失败');
+      });
     });
 
     try {
@@ -206,6 +202,7 @@ export class ProxyEngine {
 
       const address = server.address();
       this.server = server;
+      if (previous) void this.drain(previous, 5000);
       this.activeHost = host;
       this.activePort = typeof address === 'object' && address ? address.port : port;
       this.state = 'running';
@@ -214,6 +211,7 @@ export class ProxyEngine {
       this.errorCode = null;
 
       server.on('error', (err: NodeJS.ErrnoException) => {
+        if (server !== this.server) return;
         this.state = 'error';
         this.errorCode = err.code ?? err.name;
         this.errorMessage = formatBindError(host, port, err);
@@ -229,6 +227,7 @@ export class ProxyEngine {
       } catch {
         // ignore close failure
       }
+      if (previous) throw new Error(formatBindError(host, port, err), { cause: error });
       this.server = null;
       this.state = 'error';
       this.startedAt = null;
@@ -239,7 +238,19 @@ export class ProxyEngine {
     }
   }
 
-  async stop({ forceAfterMs }: { forceAfterMs?: number } = {}): Promise<ProxyStatus> {
+  private drain(server: http.Server, ms: number) {
+    this.draining.add(server);
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(() => server.closeAllConnections(), ms);
+      server.close(() => {
+        clearTimeout(timer);
+        this.draining.delete(server);
+        resolve();
+      });
+    });
+  }
+  async stop({ forceAfterMs = 5000 }: { forceAfterMs?: number } = {}): Promise<ProxyStatus> {
+    for (const old of this.draining) old.closeAllConnections();
     if (!this.server) {
       this.state = this.store.getSettings().upstreamUrl ? 'stopped' : 'waiting_config';
       this.startedAt = null;
@@ -250,18 +261,7 @@ export class ProxyEngine {
     const closingServer = this.server;
     this.server = null;
 
-    await new Promise<void>((resolve) => {
-      const forceCloseTimer =
-        forceAfterMs === undefined
-          ? undefined
-          : setTimeout(() => closingServer.closeAllConnections(), forceAfterMs);
-      closingServer.close(() => {
-        clearTimeout(forceCloseTimer);
-        resolve();
-      });
-      closingServer.closeIdleConnections?.();
-    });
-
+    await this.drain(closingServer, forceAfterMs);
     this.state = 'stopped';
     this.startedAt = null;
     this.errorMessage = null;
@@ -275,7 +275,11 @@ export class ProxyEngine {
     return this.start();
   }
 
-  private async handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  private async handleRequest(
+    request: IncomingMessage,
+    response: ServerResponse,
+    lifetime: AbortSignal
+  ): Promise<void> {
     const startMs = Date.now();
     const requestIdLocal = randomUUID();
     const method = (request.method ?? 'GET').toUpperCase();
@@ -340,7 +344,6 @@ export class ProxyEngine {
       };
       const summary = this.logStore.addEntry(detail);
       this.hooks.onLogAdded?.(summary);
-      this.emitStatus();
       sendJsonError(response, 404, 'Use /responses or /models');
       return;
     }
@@ -349,8 +352,7 @@ export class ProxyEngine {
     const forwardedHeaders = stripHopByHopHeaders(request.headers);
     delete forwardedHeaders.host;
 
-    const rules = this.store.listRules();
-    const matchedRule = matchClientRule(forwardedHeaders, rules);
+    const matchedRule = this.store.matchRule(forwardedHeaders);
     const isUnknownClient = matchedRule === null;
 
     let finalAction: 'rewritten' | 'passthrough' | 'blocked' = 'passthrough';
@@ -451,7 +453,6 @@ export class ProxyEngine {
         });
         this.hooks.onDiscoveredUpdated?.(discovered);
       }
-      this.emitStatus();
       sendJsonError(response, 403, blockMessage);
       return;
     }
@@ -469,7 +470,25 @@ export class ProxyEngine {
       readableJson &&
       isModelRewriteEndpoint(incomingUrl)
     );
-    const shouldRecordBody = settings.recordBodyEnabled;
+    const shouldRecordBody =
+      settings.recordBodyEnabled &&
+      this.logStore.canRecord &&
+      this.recordingBudget.reserve(2 * BODY_TRUNCATE_BYTES, lifetime);
+    if (settings.recordBodyEnabled && !shouldRecordBody) this.logStore.omitted++;
+    let upload: Readable = request;
+    let note: string | null = null;
+    const size = Number(forwardedHeaders['content-length'] ?? REWRITE_LIMIT);
+    const uploadDone = new AbortController();
+    lifetime.addEventListener('abort', () => uploadDone.abort(), { once: true });
+    const abort = new AbortController();
+    lifetime.addEventListener(
+      'abort',
+      () => {
+        if (!response.writableFinished) abort.abort();
+      },
+      { once: true }
+    );
+    request.on('error', () => abort.abort());
 
     let bufferedRequestBody: Buffer | undefined;
     let requestBodyLog: string | null = null;
@@ -477,31 +496,41 @@ export class ProxyEngine {
     let modelBefore: string | null = null;
     let modelAfter: string | null = null;
 
-    if (needsModelRewrite) {
+    if (
+      needsModelRewrite &&
+      (size > REWRITE_LIMIT || !this.rewriteBudget.reserve(size, uploadDone.signal))
+    ) {
+      note = '请求体过大或改写内存已满，已跳过模型改写';
+    } else if (needsModelRewrite) {
       try {
-        const { buffer } = await readStreamBuffer(request);
-        let finalBuffer = buffer;
-        try {
-          const parsed = JSON.parse(buffer.toString('utf8')) as Record<string, unknown>;
-          if (typeof parsed.model === 'string') {
-            modelBefore = parsed.model;
-            if (matchedRule?.modelOverride && parsed.model !== matchedRule.modelOverride) {
-              parsed.model = matchedRule.modelOverride;
-              modelAfter = matchedRule.modelOverride;
-              finalBuffer = Buffer.from(JSON.stringify(parsed), 'utf8');
-            } else {
-              modelAfter = parsed.model;
+        const buffer = await readForRewrite(request);
+        if (!Buffer.isBuffer(buffer)) {
+          upload = buffer;
+          note = '请求体过大，已跳过模型改写';
+        } else {
+          let finalBuffer = buffer;
+          try {
+            const parsed = JSON.parse(buffer.toString('utf8')) as Record<string, unknown>;
+            if (typeof parsed.model === 'string') {
+              modelBefore = parsed.model;
+              if (matchedRule?.modelOverride && parsed.model !== matchedRule.modelOverride) {
+                parsed.model = matchedRule.modelOverride;
+                modelAfter = matchedRule.modelOverride;
+                finalBuffer = Buffer.from(JSON.stringify(parsed), 'utf8');
+              } else {
+                modelAfter = parsed.model;
+              }
             }
+          } catch {
+            // Non-JSON payload, forward original untouched
           }
-        } catch {
-          // Non-JSON payload, forward original untouched
-        }
-        bufferedRequestBody = finalBuffer;
-        forwardedHeaders['content-length'] = String(finalBuffer.byteLength);
-        if (shouldRecordBody) {
-          const trunc = truncateBodyBuffer(finalBuffer, BODY_TRUNCATE_BYTES);
-          requestBodyLog = trunc.text;
-          requestBodyTruncated = trunc.truncated;
+          bufferedRequestBody = finalBuffer;
+          forwardedHeaders['content-length'] = String(finalBuffer.byteLength);
+          if (shouldRecordBody) {
+            const trunc = truncateBodyBuffer(finalBuffer, BODY_TRUNCATE_BYTES);
+            requestBodyLog = trunc.text;
+            requestBodyTruncated = trunc.truncated;
+          }
         }
       } catch {
         sendJsonError(response, 400, 'Could not read the request body');
@@ -534,7 +563,7 @@ export class ProxyEngine {
       requestId: null,
       modelBefore,
       modelAfter,
-      errorMessage: null,
+      errorMessage: note,
       originator,
       userAgent,
       bodyRecorded: shouldRecordBody,
@@ -552,15 +581,33 @@ export class ProxyEngine {
     const pendingSummary = this.logStore.addEntry(initialDetail);
     this.hooks.onLogAdded?.(pendingSummary);
 
+    const cancel = () => {
+      const summary = this.logStore.updateEntry(requestIdLocal, {
+        status: 'error',
+        durationMs: Date.now() - startMs,
+        errorMessage: '客户端已断开'
+      });
+      if (summary) this.hooks.onLogUpdated?.(summary);
+    };
+    if (response.destroyed || abort.signal.aborted) {
+      cancel();
+      return;
+    }
+    abort.signal.addEventListener('abort', cancel, { once: true });
     // 4. Send outbound request
     try {
+      const deadline = Date.now() + DEFAULT_CONNECT_TIMEOUT_MS;
       const proxyUrl = await resolveEffectiveOutboundProxy(
         targetUrl.href,
         this.hooks.resolveSystemProxy
       );
-      const connectTimeoutMs = DEFAULT_CONNECT_TIMEOUT_MS;
+      if (abort.signal.aborted) return;
+      const connectTimeoutMs = deadline - Date.now();
+      if (connectTimeoutMs <= 0)
+        throw Object.assign(new Error('系统代理解析超时'), { code: 'ETIMEDOUT' });
 
       const outbound = await createOutboundHttpRequest({
+        signal: abort.signal,
         targetUrl,
         method,
         headers: forwardedHeaders,
@@ -573,6 +620,15 @@ export class ProxyEngine {
           const upstreamRequestId = rawReqId && /^[\w.-]{1,120}$/.test(rawReqId) ? rawReqId : null;
           const respContentType = headerValueToString(incoming.headers['content-type']);
           const isSse = respContentType.toLowerCase().includes('text/event-stream');
+          if (response.destroyed) {
+            incoming.destroy();
+            return;
+          }
+          if (isSse) {
+            this.streams++;
+            incoming.once('close', () => this.streams--);
+            incoming.setTimeout(600000, () => incoming.destroy(new Error('SSE 空闲超时')));
+          }
           const responseHeadersForClient = stripHopByHopHeaders(incoming.headers);
           const sanitizedRespHeaders = normalizeAndRedactHeaders(incoming.headers);
 
@@ -598,27 +654,9 @@ export class ProxyEngine {
           response.writeHead(statusCode, responseHeadersForClient);
           response.flushHeaders();
 
-          const respChunks: Buffer[] = [];
-          let respBytes = 0;
-          let respTruncated = false;
-
-          if (shouldRecordBody) {
-            incoming.on('data', (chunk: Buffer | string) => {
-              const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-              if (respBytes >= BODY_TRUNCATE_BYTES) {
-                respTruncated = true;
-                return;
-              }
-              if (respBytes + buf.length > BODY_TRUNCATE_BYTES) {
-                respChunks.push(buf.subarray(0, BODY_TRUNCATE_BYTES - respBytes));
-                respBytes = BODY_TRUNCATE_BYTES;
-                respTruncated = true;
-              } else {
-                respChunks.push(buf);
-                respBytes += buf.length;
-              }
-            });
-          }
+          const captureResponse = shouldRecordBody
+            ? capturePrefix(incoming, BODY_TRUNCATE_BYTES)
+            : null;
 
           pipeline(incoming, response, (pipeError) => {
             const durationMs = Date.now() - startMs;
@@ -626,11 +664,12 @@ export class ProxyEngine {
               outbound.destroy();
             }
 
-            let responseBodyText: string | null = null;
+            const { text: responseBodyText, truncated: respTruncated } = captureResponse?.() ?? {
+              text: null,
+              truncated: false
+            };
             let sseSummary = null;
-            if (shouldRecordBody) {
-              const respBuf = Buffer.concat(respChunks);
-              responseBodyText = respBuf.toString('utf8');
+            if (responseBodyText !== null) {
               if (isSse) {
                 sseSummary = extractSseSummary(responseBodyText, respTruncated);
                 if (!modelBefore && sseSummary.finalModel) {
@@ -644,17 +683,17 @@ export class ProxyEngine {
               durationMs,
               modelBefore,
               modelAfter,
-              errorMessage: pipeError ? pipeError.message : null,
+              errorMessage: pipeError ? pipeError.message : note,
               responseBody: responseBodyText,
               responseBodyTruncated: respTruncated,
               sseSummary
             });
             if (finalSummary) this.hooks.onLogUpdated?.(finalSummary);
-            this.emitStatus();
           });
         }
       });
 
+      outbound.once('finish', () => uploadDone.abort());
       outbound.on('error', (error: NodeJS.ErrnoException) => {
         const durationMs = Date.now() - startMs;
         const isTimeout = error.code === 'ETIMEDOUT';
@@ -670,8 +709,6 @@ export class ProxyEngine {
           errorMessage: message
         });
         if (failedSummary) this.hooks.onLogUpdated?.(failedSummary);
-        this.emitStatus();
-
         if (response.destroyed) return;
         if (response.headersSent) {
           response.destroy(error);
@@ -680,42 +717,23 @@ export class ProxyEngine {
         sendJsonError(response, statusCode, message);
       });
 
-      request.on('error', () => {
+      if (abort.signal.aborted) {
+        outbound.destroy();
+        return;
+      }
+      upload.on('error', () => {
         if (!outbound.destroyed) outbound.destroy();
       });
 
-      response.on('close', () => {
-        if (!response.writableFinished && !outbound.destroyed) {
-          outbound.destroy();
-        }
-      });
+      abort.signal.addEventListener('abort', () => outbound.destroy(), { once: true });
 
       if (bufferedRequestBody !== undefined) {
         outbound.end(bufferedRequestBody);
       } else {
         if (shouldRecordBody && method !== 'GET' && method !== 'HEAD') {
-          const reqChunks: Buffer[] = [];
-          let reqBytes = 0;
-          let reqTruncated = false;
-
-          request.on('data', (chunk: Buffer | string) => {
-            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-            if (reqBytes >= BODY_TRUNCATE_BYTES) {
-              reqTruncated = true;
-              return;
-            }
-            if (reqBytes + buf.length > BODY_TRUNCATE_BYTES) {
-              reqChunks.push(buf.subarray(0, BODY_TRUNCATE_BYTES - reqBytes));
-              reqBytes = BODY_TRUNCATE_BYTES;
-              reqTruncated = true;
-            } else {
-              reqChunks.push(buf);
-              reqBytes += buf.length;
-            }
-          });
-
-          request.on('end', () => {
-            const fullText = Buffer.concat(reqChunks).toString('utf8');
+          const captureRequest = capturePrefix(upload, BODY_TRUNCATE_BYTES);
+          upload.once('end', () => {
+            const { text: fullText, truncated: reqTruncated } = captureRequest();
             let detectedModel: string | null = null;
             if (readableJson && !reqTruncated) {
               try {
@@ -725,16 +743,17 @@ export class ProxyEngine {
                 // ignore
               }
             }
+            modelBefore = detectedModel ?? modelBefore;
             const patchSummary = this.logStore.updateEntry(requestIdLocal, {
               requestBody: fullText || null,
               requestBodyTruncated: reqTruncated,
-              modelBefore: detectedModel ?? modelBefore
+              modelBefore
             });
             if (patchSummary) this.hooks.onLogUpdated?.(patchSummary);
           });
         }
 
-        request.pipe(outbound);
+        upload.pipe(outbound);
       }
     } catch (error) {
       const err = error as NodeJS.ErrnoException;

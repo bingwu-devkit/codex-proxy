@@ -98,8 +98,9 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
 
     let engine: ProxyEngine | null = null;
 
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-proxy-e2e-'));
+    const logStore = new LogStore(dataDir, 1000, process.env.TEST_DB_WORKER);
     try {
-      const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-proxy-e2e-'));
       const store = new AppStore(dataDir);
       store.updateSettings({ host: '127.0.0.1', port: freeProxyPort, recordBodyEnabled: true });
 
@@ -110,7 +111,6 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
         modelOverride: 'gpt-5-codex-override'
       });
 
-      const logStore = new LogStore(dataDir, 1000);
       engine = new ProxyEngine(store, logStore, {});
       assert.equal((await engine.start()).state, 'waiting_config');
       store.updateSettings({ upstreamUrl: 'http://127.0.0.1:' + upstreamPort + '/v1' });
@@ -240,13 +240,41 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
         'Bearer top-secret-token'
       );
 
-      // 5. Verify disk JSONL never contains plaintext secrets
-      const diskLogs = fs.readFileSync(path.join(logStore.getLogsDir(), 'requests.jsonl'), 'utf8');
+      await httpRequest({
+        port: proxyPort,
+        path: '/v1/responses',
+        method: 'POST',
+        headers: { originator: 'Codex Desktop', 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'passthrough-model' })
+      });
+      await logStore.drain();
+      const filtered = await logStore.query({ search: 'passthrough-model' });
+      assert.equal(filtered.items[0].modelBefore, 'passthrough-model');
+      assert.equal(
+        filtered.buckets.reduce((sum, b) => sum + b.ok, 0),
+        1
+      );
+      // Validate both disk and exported records.
+      await logStore.drain();
+      const exported = path.join(dataDir, 'export.json');
+      assert.ok(await logStore.exportJson({}, exported));
+      const diskLogs = fs.readFileSync(exported, 'utf8');
+      assert.equal(JSON.parse(diskLogs).length, (await logStore.query()).total);
+      assert.equal(logStore.health.degraded, false);
       assert.ok(!diskLogs.includes('top-secret-token'));
       assert.ok(!diskLogs.includes('jb-secret-token'));
       assert.ok(diskLogs.includes('[REDACTED]'));
+      for (const name of fs.readdirSync(logStore.getLogsDir())) {
+        const bytes = fs.readFileSync(path.join(logStore.getLogsDir(), name));
+        assert.ok(!bytes.includes('top-secret-token') && !bytes.includes('jb-secret-token'));
+      }
+      store.flushProfiles();
+      store.flushDiscovery();
     } finally {
       if (engine) await engine.stop();
+
+      await logStore.close();
+      fs.rmSync(dataDir, { recursive: true, force: true });
       mockUpstream.closeAllConnections?.();
       await new Promise<void>((resolve) => mockUpstream.close(() => resolve()));
     }

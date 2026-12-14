@@ -5,7 +5,6 @@ import {
   ipcChannels,
   openExternalInputSchema,
   openPathInputSchema,
-  type DesktopApi,
   type SystemPathsInfo
 } from '@codex-proxy/contracts/ipc';
 import { logIdSchema, logQueryInputSchema } from '@codex-proxy/contracts/logs';
@@ -20,30 +19,15 @@ import { appSettingsUpdateSchema } from '@codex-proxy/contracts/settings';
 import type { AppInfo } from '@codex-proxy/contracts/updater';
 import { z } from 'zod';
 
-import { resolveElectronSystemProxy } from './network/system-proxy';
-import { testUpstreamConnectivity } from './proxy/outbound-transport';
-import {
-  computeProfileEffectivePreview,
-  evaluateRuleTest,
-  validateRuleMatchers
-} from './proxy/rules-engine';
-import type { ProxyEngine } from './proxy/server';
-import type { LogStore } from './storage/log-store';
-import type { AppStore } from './storage/store';
+import type { Supervisor } from './supervisor';
 import type { AppUpdaterService } from './updater';
-import { atomicWriteFileSync } from './utils/atomic-fs';
-
 export interface MainServices {
   dataDir: string;
   appInfo: AppInfo;
-  store: AppStore;
-  logStore: LogStore;
-  proxyEngine: ProxyEngine;
+  proxy: Supervisor;
   updater: AppUpdaterService;
   getWindow: () => BrowserWindow | null;
   openExternal: (url: string) => Promise<void>;
-  broadcastProfiles: () => void;
-  broadcastDiscovered: () => void;
   syncTray: () => void;
 }
 
@@ -68,103 +52,33 @@ export function registerIpcHandlers(
     });
   }
 
-  const { store, logStore, proxyEngine, updater } = services;
-
-  const enrichProfiles = () =>
-    store.listProfiles().map((p) => ({
-      ...p,
-      effectivePreview: computeProfileEffectivePreview(p)
-    }));
-
-  // ---- Proxy ----
-  const proxyApi: DesktopApi['proxy'] = {
-    status: async () => proxyEngine.getStatus(),
-    start: async () => {
-      const status = await proxyEngine.start();
-      services.syncTray();
-      return status;
-    },
-    stop: async () => {
-      const status = await proxyEngine.stop();
-      services.syncTray();
-      return status;
-    },
-    restart: async () => {
-      const status = await proxyEngine.restart();
-      services.syncTray();
-      return status;
-    },
-    testConnectivity: async () => {
-      const target = store.getSettings().upstreamUrl;
-      if (!target) {
-        throw new Error('请先设置上游地址');
-      }
-      const check = await testUpstreamConnectivity(target, resolveElectronSystemProxy);
-      if (store.getSettings().upstreamUrl !== target) throw new Error('上游地址已变更，请重新测试');
-      proxyEngine.setLastConnectivityCheck(check);
-      return check;
-    }
-  };
-
-  handle(ipcChannels.proxy.status, optionalSchema, () => proxyApi.status());
-  handle(ipcChannels.proxy.start, optionalSchema, () => proxyApi.start());
-  handle(ipcChannels.proxy.stop, optionalSchema, () => proxyApi.stop());
-  handle(ipcChannels.proxy.restart, optionalSchema, () => proxyApi.restart());
-  handle(ipcChannels.proxy.testConnectivity, optionalSchema, () => proxyApi.testConnectivity());
-
-  // ---- Rules ----
-  handle(ipcChannels.rules.list, optionalSchema, () => store.listRules());
-  handle(ipcChannels.rules.save, clientRuleSaveSchema, (input) => {
-    const check = validateRuleMatchers(input.matchers);
-    if (!check.ok) throw new Error(check.error);
-    return store.saveRule(input);
-  });
-  handle(ipcChannels.rules.delete, ruleIdSchema, (id) => {
-    store.deleteRule(id);
-  });
+  const { proxy, updater } = services;
+  handle(ipcChannels.proxy.status, optionalSchema, () => proxy.status);
+  for (const method of ['start', 'stop', 'restart'] as const)
+    handle(ipcChannels.proxy[method], optionalSchema, () => proxy.control(method));
+  handle(ipcChannels.proxy.testConnectivity, optionalSchema, () => proxy.api.testConnectivity());
+  handle(ipcChannels.rules.list, optionalSchema, () => proxy.api.listRules());
+  handle(ipcChannels.rules.save, clientRuleSaveSchema, (input) => proxy.api.saveRule(input));
+  handle(ipcChannels.rules.delete, ruleIdSchema, (id) => proxy.api.deleteRule(id));
   handle(ipcChannels.rules.reorder, ruleReorderSchema, ({ orderedIds }) =>
-    store.reorderRules(orderedIds)
+    proxy.api.reorderRules(orderedIds)
   );
-  handle(ipcChannels.rules.resetBuiltIn, ruleIdSchema, (id) => store.resetBuiltInRule(id));
-  handle(ipcChannels.rules.test, ruleTestInputSchema, (input) =>
-    evaluateRuleTest(
-      input,
-      store.listRules(),
-      store.listProfiles(),
-      store.getSettings().strictBlockUnknownClients
-    )
+  handle(ipcChannels.rules.resetBuiltIn, ruleIdSchema, (id) => proxy.api.resetBuiltIn(id));
+  handle(ipcChannels.rules.test, ruleTestInputSchema, (input) => proxy.api.testRule(input));
+  handle(ipcChannels.rules.discoveredList, optionalSchema, () => proxy.api.discovered());
+  handle(ipcChannels.rules.dismissDiscovered, ruleIdSchema, (id) => proxy.api.dismiss(id));
+  handle(ipcChannels.profiles.list, optionalSchema, () => proxy.api.profiles());
+  handle(ipcChannels.profiles.save, impersonationProfileSaveSchema, (input) =>
+    proxy.api.saveProfile(input)
   );
-  handle(ipcChannels.rules.discoveredList, optionalSchema, () => store.listDiscoveredClients());
-  handle(ipcChannels.rules.dismissDiscovered, ruleIdSchema, (id) => {
-    store.dismissDiscoveredClient(id);
-    services.broadcastDiscovered();
-  });
-
-  // ---- Profiles ----
-  handle(ipcChannels.profiles.list, optionalSchema, () => enrichProfiles());
-  handle(ipcChannels.profiles.save, impersonationProfileSaveSchema, (input) => {
-    const saved = store.saveProfile(input);
-    services.broadcastProfiles();
-    return { ...saved, effectivePreview: computeProfileEffectivePreview(saved) };
-  });
-  handle(ipcChannels.profiles.resetLearned, profileIdSchema, (id) => {
-    const updated = store.resetProfileLearned(id);
-    services.broadcastProfiles();
-    return { ...updated, effectivePreview: computeProfileEffectivePreview(updated) };
-  });
-
-  // ---- Logs ----
+  handle(ipcChannels.profiles.resetLearned, profileIdSchema, (id) => proxy.api.resetProfile(id));
   handle(ipcChannels.logs.query, logQueryInputSchema.partial().optional(), (input) =>
-    logStore.query(input ?? {})
+    proxy.api.query(input)
   );
-  handle(ipcChannels.logs.getDetail, logIdSchema, (id) => logStore.getDetail(id));
-  handle(ipcChannels.logs.clear, optionalSchema, () => {
-    logStore.clear();
-    proxyEngine.emitStatus();
-  });
-  handle(ipcChannels.logs.buildCurl, logIdSchema, (id) => logStore.buildCurl(id));
+  handle(ipcChannels.logs.getDetail, logIdSchema, (id) => proxy.api.detail(id));
+  handle(ipcChannels.logs.clear, z.boolean().default(false), (stats) => proxy.api.clear(stats));
+  handle(ipcChannels.logs.buildCurl, logIdSchema, (id) => proxy.api.curl(id));
   handle(ipcChannels.logs.exportJson, logQueryInputSchema.partial().optional(), async (input) => {
-    const entries = logStore.queryDetailsForExport(input ?? {});
     const win = services.getWindow();
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const saveOpts = {
@@ -179,28 +93,21 @@ export function registerIpcHandlers(
     if (result.canceled || !result.filePath) {
       return { canceled: true, filePath: null, count: 0 };
     }
-    atomicWriteFileSync(result.filePath, `${JSON.stringify(entries, null, 2)}\n`);
-    return { canceled: false, filePath: result.filePath, count: entries.length };
+    const count = await proxy.api.exportJson(input ?? {}, result.filePath);
+    return { canceled: false, filePath: result.filePath, count };
   });
-
-  // ---- Settings ----
-  handle(ipcChannels.settings.get, optionalSchema, () => store.getSettings());
+  handle(ipcChannels.settings.get, optionalSchema, () => proxy.settings);
   handle(ipcChannels.settings.update, appSettingsUpdateSchema, async (patch) => {
-    const prev = store.getSettings();
-    const next = store.updateSettings(patch);
-
+    const prev = proxy.settings;
+    const next = await proxy.updateSettings(patch);
     if (patch.autoCheckUpdates === false) {
       updater.cancelStartupCheck();
     }
 
     if (
-      patch.logRetentionLimit !== undefined &&
-      patch.logRetentionLimit !== prev.logRetentionLimit
+      next.autoLaunch !== prev.autoLaunch ||
+      next.startMinimizedToTray !== prev.startMinimizedToTray
     ) {
-      logStore.setRetentionLimit(next.logRetentionLimit);
-    }
-
-    if (patch.autoLaunch !== undefined && patch.autoLaunch !== prev.autoLaunch) {
       try {
         app.setLoginItemSettings({
           openAtLogin: next.autoLaunch,
@@ -211,13 +118,6 @@ export function registerIpcHandlers(
       }
     }
 
-    const listenChanged = next.host !== prev.host || next.port !== prev.port;
-    if (next.upstreamUrl !== prev.upstreamUrl) proxyEngine.setLastConnectivityCheck(null);
-    const status = proxyEngine.getStatus();
-    if (listenChanged && status.running) await proxyEngine.restart();
-    else if (next.upstreamUrl && status.state === 'waiting_config' && next.autoStartProxy)
-      await proxyEngine.start();
-    else proxyEngine.emitStatus();
     services.syncTray();
     return next;
   });
@@ -253,7 +153,7 @@ export function registerIpcHandlers(
 
   handle(ipcChannels.system.getPaths, optionalSchema, (): SystemPathsInfo => ({
     userDataDir: services.dataDir,
-    logsDir: logStore.getLogsDir()
+    logsDir: path.join(services.dataDir, 'logs')
   }));
 
   handle(ipcChannels.system.getAppInfo, optionalSchema, (): AppInfo => services.appInfo);

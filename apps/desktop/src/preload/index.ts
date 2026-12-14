@@ -40,7 +40,7 @@ const desktop: DesktopApi = {
   logs: {
     query: (input) => ipcRenderer.invoke(ipcChannels.logs.query, input),
     getDetail: (id) => ipcRenderer.invoke(ipcChannels.logs.getDetail, id),
-    clear: () => ipcRenderer.invoke(ipcChannels.logs.clear),
+    clear: (includeStats = false) => ipcRenderer.invoke(ipcChannels.logs.clear, includeStats),
     exportJson: (input) => ipcRenderer.invoke(ipcChannels.logs.exportJson, input),
     buildCurl: (id) => ipcRenderer.invoke(ipcChannels.logs.buildCurl, id)
   },
