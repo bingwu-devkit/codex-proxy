@@ -2,11 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { app, dialog, shell, type BrowserWindow, type WebContents } from 'electron';
 import {
-  codexBackupIdSchema,
-  codexResolveConflictInputSchema,
-  codexSetPathInputSchema
-} from '@codex-proxy/contracts/codex-config';
-import {
   ipcChannels,
   openExternalInputSchema,
   openPathInputSchema,
@@ -24,7 +19,7 @@ import {
 import { appSettingsUpdateSchema } from '@codex-proxy/contracts/settings';
 import type { AppInfo } from '@codex-proxy/contracts/updater';
 import { z } from 'zod';
-import { type CodexConfigManager, getDefaultCodexConfigPath } from './codex/config-manager';
+
 import { resolveElectronSystemProxy } from './network/system-proxy';
 import { testUpstreamConnectivity } from './proxy/outbound-transport';
 import {
@@ -44,13 +39,11 @@ export interface MainServices {
   store: AppStore;
   logStore: LogStore;
   proxyEngine: ProxyEngine;
-  configManager: CodexConfigManager;
   updater: AppUpdaterService;
   getWindow: () => BrowserWindow | null;
   openExternal: (url: string) => Promise<void>;
   broadcastProfiles: () => void;
   broadcastDiscovered: () => void;
-  broadcastCodexState: () => void;
   syncTray: () => void;
 }
 
@@ -75,26 +68,13 @@ export function registerIpcHandlers(
     });
   }
 
-  const { store, logStore, proxyEngine, configManager, updater } = services;
+  const { store, logStore, proxyEngine, updater } = services;
 
   const enrichProfiles = () =>
     store.listProfiles().map((p) => ({
       ...p,
       effectivePreview: computeProfileEffectivePreview(p)
     }));
-
-  const maybeAutoStartWhenReady = async () => {
-    const settings = store.getSettings();
-    if (
-      settings.autoStartProxy &&
-      proxyEngine.getStatus().state === 'waiting_config' &&
-      configManager.getForwardTarget()
-    ) {
-      await proxyEngine.start();
-    } else {
-      proxyEngine.emitStatus();
-    }
-  };
 
   // ---- Proxy ----
   const proxyApi: DesktopApi['proxy'] = {
@@ -114,18 +94,13 @@ export function registerIpcHandlers(
       services.syncTray();
       return status;
     },
-    syncPortToCodex: async () => {
-      const status = configManager.syncLocalPort();
-      proxyEngine.setPendingPortSync(false);
-      services.syncTray();
-      return status;
-    },
     testConnectivity: async () => {
-      const target = configManager.getForwardTarget();
+      const target = store.getSettings().upstreamUrl;
       if (!target) {
-        throw new Error('当前未检测到有效的 config.toml 目标 base_url，无法执行连通性探测');
+        throw new Error('请先设置上游地址');
       }
-      const check = await testUpstreamConnectivity(target.baseUrl, resolveElectronSystemProxy);
+      const check = await testUpstreamConnectivity(target, resolveElectronSystemProxy);
+      if (store.getSettings().upstreamUrl !== target) throw new Error('上游地址已变更，请重新测试');
       proxyEngine.setLastConnectivityCheck(check);
       return check;
     }
@@ -135,7 +110,6 @@ export function registerIpcHandlers(
   handle(ipcChannels.proxy.start, optionalSchema, () => proxyApi.start());
   handle(ipcChannels.proxy.stop, optionalSchema, () => proxyApi.stop());
   handle(ipcChannels.proxy.restart, optionalSchema, () => proxyApi.restart());
-  handle(ipcChannels.proxy.syncPortToCodex, optionalSchema, () => proxyApi.syncPortToCodex());
   handle(ipcChannels.proxy.testConnectivity, optionalSchema, () => proxyApi.testConnectivity());
 
   // ---- Rules ----
@@ -177,55 +151,6 @@ export function registerIpcHandlers(
     const updated = store.resetProfileLearned(id);
     services.broadcastProfiles();
     return { ...updated, effectivePreview: computeProfileEffectivePreview(updated) };
-  });
-
-  // ---- Codex Config ----
-  handle(ipcChannels.codexConfig.inspect, optionalSchema, async () => {
-    const status = configManager.inspect();
-    await maybeAutoStartWhenReady();
-    services.syncTray();
-    return status;
-  });
-  handle(ipcChannels.codexConfig.setPath, codexSetPathInputSchema, async (input) => {
-    const status = configManager.setCustomPath(input.path);
-    proxyEngine.setLastConnectivityCheck(null);
-    await maybeAutoStartWhenReady();
-    services.syncTray();
-    return status;
-  });
-  handle(ipcChannels.codexConfig.takeover, optionalSchema, async () => {
-    const status = configManager.takeover();
-    await maybeAutoStartWhenReady();
-    services.syncTray();
-    return status;
-  });
-  handle(ipcChannels.codexConfig.restore, optionalSchema, () => {
-    const status = configManager.restore();
-    proxyEngine.setPendingPortSync(false);
-    proxyEngine.emitStatus();
-    services.syncTray();
-    return status;
-  });
-  handle(
-    ipcChannels.codexConfig.resolveConflict,
-    codexResolveConflictInputSchema,
-    async (input) => {
-      const status = configManager.resolveConflict(input);
-      proxyEngine.setPendingPortSync(false);
-      proxyEngine.setLastConnectivityCheck(null);
-      await maybeAutoStartWhenReady();
-      services.syncTray();
-      return status;
-    }
-  );
-  handle(ipcChannels.codexConfig.listBackups, optionalSchema, () => configManager.listBackups());
-  handle(ipcChannels.codexConfig.rollbackBackup, codexBackupIdSchema, async (id) => {
-    const status = configManager.rollbackBackup(id);
-    proxyEngine.setPendingPortSync(false);
-    proxyEngine.setLastConnectivityCheck(null);
-    await maybeAutoStartWhenReady();
-    services.syncTray();
-    return status;
   });
 
   // ---- Logs ----
@@ -287,31 +212,12 @@ export function registerIpcHandlers(
     }
 
     const listenChanged = next.host !== prev.host || next.port !== prev.port;
-    if (listenChanged) {
-      const wasRunning = proxyEngine.getStatus().running;
-      if (wasRunning) {
-        const restarted = await proxyEngine.restart();
-        if (restarted.running) {
-          const codexStatus = configManager.inspect();
-          if (codexStatus.state === 'TakenOver') {
-            if (next.autoSyncPortToCodexConfig) {
-              try {
-                configManager.syncLocalPort();
-                proxyEngine.setPendingPortSync(false);
-              } catch {
-                proxyEngine.setPendingPortSync(true);
-              }
-            } else {
-              proxyEngine.setPendingPortSync(true);
-            }
-          }
-        }
-      } else {
-        proxyEngine.emitStatus();
-      }
-    }
-
-    services.broadcastCodexState();
+    if (next.upstreamUrl !== prev.upstreamUrl) proxyEngine.setLastConnectivityCheck(null);
+    const status = proxyEngine.getStatus();
+    if (listenChanged && status.running) await proxyEngine.restart();
+    else if (next.upstreamUrl && status.state === 'waiting_config' && next.autoStartProxy)
+      await proxyEngine.start();
+    else proxyEngine.emitStatus();
     services.syncTray();
     return next;
   });
@@ -321,8 +227,6 @@ export function registerIpcHandlers(
     let targetPath: string;
     if (input.target === 'userData') {
       targetPath = services.dataDir;
-    } else if (input.target === 'codexConfigDir') {
-      targetPath = path.dirname(configManager.getConfigPath());
     } else {
       targetPath = input.path ?? services.dataDir;
     }
@@ -347,28 +251,9 @@ export function registerIpcHandlers(
     await services.openExternal(url);
   });
 
-  handle(ipcChannels.system.pickConfigFile, optionalSchema, async () => {
-    const win = services.getWindow();
-    const defaultDir = path.dirname(configManager.getConfigPath());
-    const opts: Electron.OpenDialogOptions = {
-      title: '选择 Codex config.toml 配置文件',
-      defaultPath: fs.existsSync(defaultDir) ? defaultDir : undefined,
-      properties: ['openFile'],
-      filters: [
-        { name: 'TOML 配置文件', extensions: ['toml'] },
-        { name: '所有文件', extensions: ['*'] }
-      ]
-    };
-    const result = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
-    if (result.canceled || result.filePaths.length === 0) return null;
-    return result.filePaths[0];
-  });
-
   handle(ipcChannels.system.getPaths, optionalSchema, (): SystemPathsInfo => ({
     userDataDir: services.dataDir,
-    backupsDir: configManager.getBackupsDir(),
-    logsDir: logStore.getLogsDir(),
-    defaultCodexConfigPath: getDefaultCodexConfigPath()
+    logsDir: logStore.getLogsDir()
   }));
 
   handle(ipcChannels.system.getAppInfo, optionalSchema, (): AppInfo => services.appInfo);

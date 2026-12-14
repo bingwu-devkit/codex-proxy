@@ -8,8 +8,6 @@ let notifiedUpdateVersion: string | null = null;
 
 export const desktopQueryKeys = {
   proxyStatus: ['proxy', 'status'] as const,
-  codexConfig: ['codexConfig', 'inspect'] as const,
-  codexBackups: ['codexConfig', 'backups'] as const,
   rules: ['rules', 'list'] as const,
   discovered: ['rules', 'discovered'] as const,
   profiles: ['profiles', 'list'] as const,
@@ -27,22 +25,6 @@ export function useProxyStatus() {
     queryKey: desktopQueryKeys.proxyStatus,
     queryFn: () => window.desktop.proxy.status(),
     staleTime: 10_000
-  });
-}
-
-export function useCodexConfigStatus() {
-  return useQuery({
-    queryKey: desktopQueryKeys.codexConfig,
-    queryFn: () => window.desktop.codexConfig.inspect(),
-    staleTime: 10_000
-  });
-}
-
-export function useCodexBackups() {
-  return useQuery({
-    queryKey: desktopQueryKeys.codexBackups,
-    queryFn: () => window.desktop.codexConfig.listBackups(),
-    staleTime: 30_000
   });
 }
 
@@ -154,10 +136,6 @@ export function useDesktopEventSync() {
     const unsubs = [
       window.desktop.events.onProxyStatusChanged((status) => {
         queryClient.setQueryData(desktopQueryKeys.proxyStatus, status);
-      }),
-      window.desktop.events.onCodexConfigStateChanged((status) => {
-        queryClient.setQueryData(desktopQueryKeys.codexConfig, status);
-        void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
       }),
       window.desktop.events.onProfilesUpdated((profiles) => {
         queryClient.setQueryData(desktopQueryKeys.profiles, profiles);

@@ -4,15 +4,10 @@ import {
   IconArrowRight,
   IconCopy,
   IconFileCode,
-  IconFolderOpen,
-  IconHistory,
   IconPlayerPlay,
   IconPlayerStop,
   IconPlugConnected,
-  IconRefresh,
-  IconRestore,
   IconSettings,
-  IconShieldCheck,
   IconSparkles
 } from '@tabler/icons-react';
 import {
@@ -27,7 +22,6 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
   ActionBadge,
-  ConfigStateBadge,
   MethodBadge,
   SentryAlertBanner,
   SentryBadge,
@@ -36,7 +30,6 @@ import {
 } from '@/components/sentry/status-primitives';
 import {
   desktopQueryKeys,
-  useCodexConfigStatus,
   useDiscoveredClients,
   useLogsQuery,
   useProfiles,
@@ -76,7 +69,6 @@ function OverviewPage() {
   const queryClient = useQueryClient();
 
   const { data: proxy } = useProxyStatus();
-  const { data: codex } = useCodexConfigStatus();
   const { data: profiles = [] } = useProfiles();
   const { data: discovered = [] } = useDiscoveredClients();
   const { data: recentLogs } = useLogsQuery({ limit: 8, offset: 0 });
@@ -88,7 +80,7 @@ function OverviewPage() {
       if (next.state === 'error' && next.errorMessage) {
         toast.error(next.errorMessage);
       } else if (next.state === 'waiting_config') {
-        toast.warning('未检测到有效的 config.toml 目标 base_url，请先在 Codex 中完成配置');
+        toast.warning('请先设置上游地址');
       } else {
         toast.success(next.running ? `代理服务已启动：${next.listenUrl}` : '代理服务已停止');
       }
@@ -109,70 +101,11 @@ function OverviewPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '连通性测试失败')
   });
 
-  const takeoverMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.takeover(),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
-      toast.success('已备份原始配置并接管 base_url');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '启用接管失败')
-  });
-
-  const restoreMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.restore(),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success('已无损还原 config.toml 原始 base_url');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '还原失败')
-  });
-
-  const resolveConflictMutation = useMutation({
-    mutationFn: (resolution: 'keep_external' | 'force_restore' | 'retake_over') =>
-      window.desktop.codexConfig.resolveConflict({ resolution }),
-    onSuccess: (next, resolution) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
-      if (resolution === 'retake_over') {
-        toast.success('已按新的 Codex 配置重新接管并更新代理目标');
-      } else if (resolution === 'force_restore') {
-        toast.success('已按备份记录无损还原原始 base_url');
-      } else {
-        toast.success('已保留外部修改并解除接管状态');
-      }
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '处理冲突失败')
-  });
-
-  const syncPortMutation = useMutation({
-    mutationFn: () => window.desktop.proxy.syncPortToCodex(),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success('已同步最新代理端口到 config.toml');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '同步端口失败')
-  });
-
-  const refreshConfigMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.inspect(),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success('已重新检测 config.toml 状态');
-    }
-  });
-
   const stats = proxy?.stats;
   const totalToday = stats?.todayTotal ?? 0;
   const successRate =
     totalToday > 0 ? `${Math.round(((stats?.todaySuccess ?? 0) / totalToday) * 100)}%` : '—';
 
-  const isTakenOverStopped = !proxy?.running && codex?.state === 'TakenOver';
   const lastCheck = proxy?.lastConnectivityCheck ?? null;
 
   const copyListenUrl = () => {
@@ -184,80 +117,6 @@ function OverviewPage() {
     <div className='flex-1 overflow-y-auto p-4 md:p-5'>
       <div className='mx-auto flex max-w-[1440px] flex-col gap-4'>
         {/* Conditional Top Abnormal Banners */}
-        {isTakenOverStopped && (
-          <SentryAlertBanner
-            tone='warning'
-            title='代理服务已停止，但 Codex 配置仍指向本地代理'
-            description='当前 ~/.codex/config.toml 仍处于已接管状态，此时 IDE 或 Codex 客户端发出的请求将会失败。'
-            actions={
-              <>
-                <Button
-                  size='sm'
-                  onClick={() => toggleProxyMutation.mutate()}
-                  disabled={toggleProxyMutation.isPending}
-                >
-                  <IconPlayerPlay className='size-3.5' />
-                  立即启动代理
-                </Button>
-                <Button
-                  size='sm'
-                  variant='outline'
-                  onClick={() => restoreMutation.mutate()}
-                  disabled={restoreMutation.isPending}
-                >
-                  <IconRestore className='size-3.5' />
-                  还原配置
-                </Button>
-              </>
-            }
-          />
-        )}
-
-        {codex?.state === 'ExternalModified' && (
-          <SentryAlertBanner
-            tone='danger'
-            title='检测到你在外部修改了 config.toml（已阻止静默覆盖）'
-            description={
-              <div className='mt-0.5 space-y-0.5'>
-                <div>{codex.externalDiff?.reason}</div>
-                <div className='font-mono-tabular text-[11px]'>
-                  接管期望：{codex.externalDiff?.expectedBaseUrl ?? '无'} → 当前文件：
-                  {codex.externalDiff?.actualBaseUrl ?? '缺失'}
-                </div>
-              </div>
-            }
-            actions={
-              <div className='flex flex-wrap items-center gap-1.5'>
-                <Button
-                  size='xs'
-                  onClick={() => resolveConflictMutation.mutate('retake_over')}
-                  disabled={resolveConflictMutation.isPending}
-                >
-                  按新配置重新接管
-                </Button>
-                <Button
-                  size='xs'
-                  variant='outline'
-                  onClick={() => resolveConflictMutation.mutate('keep_external')}
-                  disabled={resolveConflictMutation.isPending}
-                >
-                  保持外部修改并解除接管
-                </Button>
-                {codex.originalBaseUrl && (
-                  <Button
-                    size='xs'
-                    variant='destructive-soft'
-                    onClick={() => resolveConflictMutation.mutate('force_restore')}
-                    disabled={resolveConflictMutation.isPending}
-                  >
-                    仅还原原始 base_url
-                  </Button>
-                )}
-              </div>
-            }
-          />
-        )}
-
         {proxy?.state === 'error' && proxy.errorMessage && (
           <SentryAlertBanner
             tone='danger'
@@ -267,23 +126,6 @@ function OverviewPage() {
               <Button size='sm' variant='outline' render={<Link to='/settings' />}>
                 <IconSettings className='size-3.5' />
                 修改监听端口
-              </Button>
-            }
-          />
-        )}
-
-        {proxy?.pendingPortSync && codex?.state === 'TakenOver' && (
-          <SentryAlertBanner
-            tone='info'
-            title='监听地址已变更，尚未同步到已接管的 config.toml'
-            description={`当前代理监听在 ${proxy.listenUrl}，但 config.toml 仍指向 ${codex.currentBaseUrl}。`}
-            actions={
-              <Button
-                size='sm'
-                onClick={() => syncPortMutation.mutate()}
-                disabled={syncPortMutation.isPending}
-              >
-                一键同步新端口
               </Button>
             }
           />
@@ -453,7 +295,7 @@ function OverviewPage() {
                   {proxy?.running
                     ? '运行中'
                     : proxy?.state === 'waiting_config'
-                      ? '等待 Codex 配置'
+                      ? '等待设置上游地址'
                       : proxy?.state === 'error'
                         ? '监听错误'
                         : '已停止'}
@@ -485,7 +327,7 @@ function OverviewPage() {
                 </div>
 
                 <div className='flex items-center justify-between gap-2 border-t border-border/60 pt-2'>
-                  <span className='shrink-0 text-[11px] text-muted-foreground'>转发目标</span>
+                  <span className='shrink-0 text-[11px] text-muted-foreground'>上游地址</span>
                   {proxy?.targetBaseUrl ? (
                     <span
                       className='font-mono-tabular truncate text-[11px] font-medium text-foreground'
@@ -494,7 +336,7 @@ function OverviewPage() {
                       {proxy.targetBaseUrl}
                     </span>
                   ) : (
-                    <span className='text-[11px] text-warning-content'>未检测到有效 base_url</span>
+                    <span className='text-[11px] text-warning-content'>未设置上游地址</span>
                   )}
                 </div>
 
@@ -527,7 +369,7 @@ function OverviewPage() {
                 )}
               </div>
               <p className='text-[11px] text-muted-foreground'>
-                转发目标自动读取自 ~/.codex/config.toml，请直接在 Codex 或外部工具中管理中转站。
+                请手动将客户端的 base_url 改为本地代理地址。
               </p>
             </div>
 
@@ -535,7 +377,7 @@ function OverviewPage() {
               <Button
                 className='flex-1'
                 variant={proxy?.running ? 'outline' : 'default'}
-                disabled={toggleProxyMutation.isPending}
+                disabled={!proxy?.targetBaseUrl || toggleProxyMutation.isPending}
                 onClick={() => toggleProxyMutation.mutate()}
               >
                 {proxy?.running ? (
@@ -562,159 +404,29 @@ function OverviewPage() {
             </div>
           </div>
 
-          {/* Card 2: Codex Config base_url Takeover */}
           <div className='flex flex-col justify-between rounded-lg border border-border bg-card p-4'>
             <div className='space-y-3'>
-              <div className='flex items-center justify-between gap-2'>
-                <div className='flex items-center gap-2'>
-                  <IconFileCode className='size-4 text-primary' />
-                  <h2 className='text-sm font-semibold text-foreground'>Codex base_url 接管</h2>
-                </div>
-                {codex && <ConfigStateBadge state={codex.state} />}
-              </div>
-
-              <div className='space-y-1.5 rounded-md border border-border bg-background/70 p-2.5 text-xs'>
-                {codex?.state === 'Unconfigured' ? (
-                  <div className='space-y-1.5'>
-                    <div className='font-medium text-warning-content'>
-                      {codex.missingReason ?? '未检测到有效的 Codex 配置'}
-                    </div>
-                    <p className='text-[11px] leading-relaxed text-muted-foreground'>
-                      Codex Proxy 不会自动初始化 Codex 配置，请先在 Codex 中完成模型服务商与
-                      base_url 配置后再刷新检测。
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className='flex items-center justify-between gap-2'>
-                      <span className='text-[11px] text-muted-foreground'>当前 Provider</span>
-                      <span className='font-mono-tabular font-medium text-foreground'>
-                        {codex?.activeProvider ?? '—'}
-                      </span>
-                    </div>
-                    <div className='flex items-center justify-between gap-2'>
-                      <span className='shrink-0 text-[11px] text-muted-foreground'>
-                        {codex?.state === 'TakenOver' ? '原始 base_url' : '当前 base_url'}
-                      </span>
-                      <span
-                        className='font-mono-tabular truncate text-[11px] text-foreground'
-                        title={codex?.originalBaseUrl ?? codex?.currentBaseUrl ?? ''}
-                      >
-                        {codex?.state === 'TakenOver'
-                          ? codex.originalBaseUrl
-                          : (codex?.currentBaseUrl ?? '—')}
-                      </span>
-                    </div>
-                    {codex?.state === 'TakenOver' && (
-                      <div className='flex items-center justify-between gap-2'>
-                        <span className='shrink-0 text-[11px] text-muted-foreground'>接管指向</span>
-                        <span className='font-mono-tabular truncate text-[11px] text-success-content'>
-                          {codex.currentBaseUrl}
-                        </span>
-                      </div>
-                    )}
-                    {codex?.state === 'ExternalModified' && codex.externalDiff && (
-                      <div className='border-t border-border/60 pt-1.5 text-[11px] text-danger-content'>
-                        {codex.externalDiff.reason}
-                      </div>
-                    )}
-                  </>
-                )}
-              </div>
+              <h2 className='flex items-center gap-2 text-sm font-semibold'>
+                <IconFileCode className='size-4 text-primary' />
+                手动配置客户端
+              </h2>
+              <ol className='list-decimal space-y-2 pl-4 text-xs leading-relaxed text-muted-foreground'>
+                <li>在设置中填写服务商原来的上游地址。</li>
+                <li>启动代理，复制本地代理地址。</li>
+                <li>
+                  在客户端配置文件中，将当前服务商的 <code>base_url</code> 换成本地代理地址。
+                </li>
+                <li>停用代理前，将地址换回原值。</li>
+              </ol>
             </div>
-
-            <div className='mt-3 flex flex-wrap items-center gap-2'>
-              {codex?.state === 'Ready' && (
-                <>
-                  <Button
-                    className='flex-1'
-                    onClick={() => takeoverMutation.mutate()}
-                    disabled={takeoverMutation.isPending}
-                  >
-                    <IconShieldCheck className='size-4' />
-                    启用接管
-                  </Button>
-                  <Button
-                    variant='outline'
-                    render={<Link to='/settings' hash='codex-config' />}
-                    title='自定义路径与 base_url 历史备份记录'
-                  >
-                    <IconHistory className='size-3.5' />
-                    路径与快照
-                  </Button>
-                </>
-              )}
-
-              {codex?.state === 'TakenOver' && (
-                <>
-                  <Button
-                    className='flex-1'
-                    variant='outline'
-                    onClick={() => restoreMutation.mutate()}
-                    disabled={restoreMutation.isPending}
-                  >
-                    <IconRestore className='size-4' />
-                    一键还原
-                  </Button>
-                  <Button
-                    variant='outline'
-                    render={<Link to='/settings' hash='codex-config' />}
-                    title='自定义路径与 base_url 历史备份记录'
-                  >
-                    <IconHistory className='size-3.5' />
-                    路径与快照
-                  </Button>
-                </>
-              )}
-
-              {codex?.state === 'ExternalModified' && (
-                <>
-                  <Button
-                    className='flex-1'
-                    size='sm'
-                    onClick={() => resolveConflictMutation.mutate('retake_over')}
-                    disabled={resolveConflictMutation.isPending}
-                  >
-                    按新配置重新接管
-                  </Button>
-                  <Button
-                    size='sm'
-                    variant='outline'
-                    onClick={() => resolveConflictMutation.mutate('keep_external')}
-                    disabled={resolveConflictMutation.isPending}
-                  >
-                    解除接管
-                  </Button>
-                </>
-              )}
-
-              {(!codex || codex.state === 'Unconfigured') && (
-                <>
-                  <Button
-                    className='flex-1'
-                    variant='outline'
-                    onClick={() => refreshConfigMutation.mutate()}
-                    disabled={refreshConfigMutation.isPending}
-                  >
-                    <IconRefresh className='size-3.5' />
-                    重新检测
-                  </Button>
-                  <Button
-                    variant='outline'
-                    onClick={() =>
-                      void window.desktop.system
-                        .openPath({ target: 'codexConfigDir' })
-                        .catch((e) => toast.error(e instanceof Error ? e.message : '打开失败'))
-                    }
-                  >
-                    <IconFolderOpen className='size-3.5' />
-                    打开目录
-                  </Button>
-                </>
-              )}
-            </div>
+            <Button
+              className='mt-3'
+              variant={proxy?.targetBaseUrl ? 'outline' : 'default'}
+              render={<Link to='/settings' />}
+            >
+              设置上游地址
+            </Button>
           </div>
-
           {/* Card 3: Dual Core Impersonation Profiles Status (Codex App + Codex CLI) */}
           <div className='flex flex-col justify-between rounded-lg border border-border bg-card p-4'>
             <div className='space-y-3'>
@@ -811,7 +523,7 @@ function OverviewPage() {
             <div className='flex flex-col items-center justify-center py-10 text-center'>
               <p className='text-xs font-medium text-foreground'>暂无转发请求记录</p>
               <p className='mt-1 text-[11px] text-muted-foreground'>
-                启动代理并接管 config.toml 后，来自 JetBrains IDE、Codex App 或 Codex CLI
+                启动代理并配置客户端后，来自 JetBrains IDE、Codex App 或 Codex CLI
                 的请求会实时出现在这里。
               </p>
             </div>

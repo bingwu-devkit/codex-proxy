@@ -20,7 +20,6 @@
     "./proxy": "./src/proxy.ts",
     "./profiles": "./src/profiles.ts",
     "./rules": "./src/rules.ts",
-    "./codex-config": "./src/codex-config.ts",
     "./logs": "./src/logs.ts",
     "./settings": "./src/settings.ts",
     "./updater": "./src/updater.ts",
@@ -39,10 +38,6 @@
       "./rules": {
         "types": "./dist/rules.d.ts",
         "default": "./dist/rules.js"
-      },
-      "./codex-config": {
-        "types": "./dist/codex-config.d.ts",
-        "default": "./dist/codex-config.js"
       },
       "./logs": {
         "types": "./dist/logs.d.ts",

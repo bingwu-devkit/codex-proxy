@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
 import { IconAlertTriangle, IconCheck, IconCircleX, IconInfoCircle } from '@tabler/icons-react';
-import type { CodexConfigState } from '@codex-proxy/contracts/codex-config';
 import type { LogAction } from '@codex-proxy/contracts/logs';
 import { cn } from '@/lib/utils';
 
@@ -134,40 +133,6 @@ export function ActionBadge({ action }: { action: LogAction }) {
     return <SentryBadge tone='danger'>已拦截</SentryBadge>;
   }
   return <SentryBadge tone='neutral'>已透传</SentryBadge>;
-}
-
-export function ConfigStateBadge({ state }: { state: CodexConfigState }) {
-  switch (state) {
-    case 'TakenOver':
-      return (
-        <SentryBadge tone='success'>
-          <StatusDot tone='success' className='size-1.5' />
-          已接管
-        </SentryBadge>
-      );
-    case 'Ready':
-      return (
-        <SentryBadge tone='accent'>
-          <StatusDot tone='accent' className='size-1.5' />
-          就绪（未接管）
-        </SentryBadge>
-      );
-    case 'ExternalModified':
-      return (
-        <SentryBadge tone='warning'>
-          <StatusDot tone='warning' pulse className='size-1.5' />
-          外部已变更
-        </SentryBadge>
-      );
-    case 'Unconfigured':
-    default:
-      return (
-        <SentryBadge tone='neutral'>
-          <StatusDot tone='neutral' className='size-1.5' />
-          环境未配置
-        </SentryBadge>
-      );
-  }
 }
 
 export function SentryAlertBanner({

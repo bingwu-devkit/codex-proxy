@@ -13,7 +13,6 @@ import {
 export interface AppUpdaterHooks {
   appInfo: AppInfo;
   onStateChanged: (state: UpdateState) => void;
-  prepareForInstallQuit: () => Promise<boolean>;
 }
 
 export class AppUpdaterService {
@@ -155,11 +154,6 @@ export class AppUpdaterService {
 
     this.installing = true;
     try {
-      const canProceed = await this.hooks.prepareForInstallQuit();
-      if (!canProceed) {
-        this.installing = false;
-        return false;
-      }
       this.setState({ ...this.state, errorMessage: null });
       autoUpdater.quitAndInstall(false, true);
       return this.installing;

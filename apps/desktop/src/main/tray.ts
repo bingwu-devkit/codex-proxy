@@ -1,5 +1,4 @@
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
-import type { CodexConfigStatus } from '@codex-proxy/contracts/codex-config';
 import type { ProxyStatus } from '@codex-proxy/contracts/proxy';
 import type { UpdateState } from '@codex-proxy/contracts/updater';
 import { renderTrayIconPng, type TrayIconVariant } from './brand-icon';
@@ -29,8 +28,6 @@ export interface TrayCallbacks {
   onShowWindow: () => void;
   onStartProxy: () => Promise<void>;
   onStopProxy: () => Promise<void>;
-  onTakeoverConfig: () => Promise<void>;
-  onRestoreConfig: () => Promise<void>;
   onOpenUpdates: () => void;
   onQuitApp: () => Promise<void>;
 }
@@ -48,26 +45,18 @@ export class TrayManager {
     };
   }
 
-  init(proxyStatus: ProxyStatus, codexStatus: CodexConfigStatus, updateState?: UpdateState): void {
+  init(proxyStatus: ProxyStatus, updateState?: UpdateState): void {
     if (this.tray) return;
     this.tray = new Tray(this.icons.stopped);
     this.tray.on('click', () => this.callbacks.onShowWindow());
     this.tray.on('double-click', () => this.callbacks.onShowWindow());
-    this.update(proxyStatus, codexStatus, updateState);
+    this.update(proxyStatus, updateState);
   }
 
-  update(
-    proxyStatus: ProxyStatus,
-    codexStatus: CodexConfigStatus,
-    updateState?: UpdateState
-  ): void {
+  update(proxyStatus: ProxyStatus, updateState?: UpdateState): void {
     if (!this.tray) return;
 
-    const isTakenOverStopped = !proxyStatus.running && codexStatus.state === 'TakenOver';
-    const isWarning =
-      isTakenOverStopped ||
-      codexStatus.state === 'ExternalModified' ||
-      proxyStatus.state === 'error';
+    const isWarning = proxyStatus.state === 'error';
 
     const variant: 'running' | 'stopped' | 'warning' = isWarning
       ? 'warning'
@@ -85,26 +74,8 @@ export class TrayManager {
       : proxyStatus.state === 'error'
         ? '端口异常'
         : '已停止';
-
-    const configText =
-      codexStatus.state === 'TakenOver'
-        ? '已接管'
-        : codexStatus.state === 'ExternalModified'
-          ? '配置冲突'
-          : codexStatus.state === 'Ready'
-            ? '未接管'
-            : '环境未配置';
-
-    const summaryLabel = `${proxyText} · ${configText}`;
-    const tooltip = isTakenOverStopped
-      ? `Codex Proxy ⚠️ 告警：代理已停止，但 config.toml 仍指向本地代理`
-      : `Codex Proxy — ${summaryLabel}`;
-
-    this.tray.setToolTip(tooltip);
-
-    const canTakeover = codexStatus.state === 'Ready';
-    const canRestore = codexStatus.state === 'TakenOver';
-
+    const summaryLabel = proxyStatus.targetBaseUrl ? proxyText : '请先设置上游地址';
+    this.tray.setToolTip('Codex Proxy — ' + summaryLabel);
     const menu = Menu.buildFromTemplate([
       {
         label: summaryLabel,
@@ -116,29 +87,13 @@ export class TrayManager {
         click: () => this.callbacks.onShowWindow()
       },
       {
+        enabled: !!proxyStatus.targetBaseUrl,
         label: proxyStatus.running ? '停止代理服务' : '启动代理服务',
         click: () => {
           if (proxyStatus.running) {
             void this.callbacks.onStopProxy();
           } else {
             void this.callbacks.onStartProxy();
-          }
-        }
-      },
-      {
-        label: canRestore
-          ? '还原原始 base_url'
-          : canTakeover
-            ? '启用配置接管'
-            : codexStatus.state === 'ExternalModified'
-              ? '配置冲突（请在主窗口处理）'
-              : '启用配置接管（Codex 环境未配置）',
-        enabled: canTakeover || canRestore,
-        click: () => {
-          if (canRestore) {
-            void this.callbacks.onRestoreConfig();
-          } else if (canTakeover) {
-            void this.callbacks.onTakeoverConfig();
           }
         }
       },
