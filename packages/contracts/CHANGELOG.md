@@ -1,5 +1,11 @@
 # @codex-proxy/contracts
 
+## 3.0.0
+
+### Major Changes
+
+- [#8](https://github.com/bingwu-devkit/codex-proxy/pull/8) [`93bfb30`](https://github.com/bingwu-devkit/codex-proxy/commit/93bfb30437a10786023fd23ebb4843e8d5adfccd) Thanks [@BINGWU2003](https://github.com/BINGWU2003)! - 移除 `@codex-proxy/contracts/codex-config` 入口、配置接管 IPC 和端口同步接口。调用方请改用 `settings.update({ upstreamUrl })` 设置上游地址。
+
 ## 2.0.1
 
 No changes in this release.

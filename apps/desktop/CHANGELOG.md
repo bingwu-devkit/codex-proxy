@@ -1,5 +1,13 @@
 # @codex-proxy/desktop
 
+## 3.0.0
+
+### Major Changes
+
+- [#8](https://github.com/bingwu-devkit/codex-proxy/pull/8) [`93bfb30`](https://github.com/bingwu-devkit/codex-proxy/commit/93bfb30437a10786023fd23ebb4843e8d5adfccd) Thanks [@BINGWU2003](https://github.com/BINGWU2003)! - 代理不再读取或修改 `config.toml`，也不会迁移旧版接管记录。升级前请记下服务商原地址，若已启用接管，请先在旧版还原。升级后在设置中填写原地址，启动代理并手动将客户端的 `base_url` 改为本地代理地址。停用前请自行换回原地址。
+  
+  运行时修改上游地址只影响新请求，认证信息仍由客户端提供。
+
 ## 2.0.1
 
 ### Patch Changes
