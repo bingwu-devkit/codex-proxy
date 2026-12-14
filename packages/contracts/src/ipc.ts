@@ -121,7 +121,7 @@ export interface DesktopApi {
   logs: {
     query: (input?: Partial<LogQueryInput>) => Promise<LogQueryResult>;
     getDetail: (id: string) => Promise<LogEntryDetail | null>;
-    clear: () => Promise<void>;
+    clear: (includeStats?: boolean) => Promise<void>;
     exportJson: (input?: Partial<LogQueryInput>) => Promise<LogExportResult>;
     buildCurl: (id: string) => Promise<string>;
   };

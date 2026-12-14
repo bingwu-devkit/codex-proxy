@@ -1,3 +1,4 @@
+import { logClientLabel } from '@/lib/log-client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, Link, useNavigate } from '@tanstack/react-router';
 import {
@@ -31,6 +32,7 @@ import {
 import {
   desktopQueryKeys,
   useDiscoveredClients,
+  useRules,
   useLogsQuery,
   useProfiles,
   useProxyStatus
@@ -70,6 +72,7 @@ function OverviewPage() {
 
   const { data: proxy } = useProxyStatus();
   const { data: profiles = [] } = useProfiles();
+  const { data: rules = [] } = useRules();
   const { data: discovered = [] } = useDiscoveredClients();
   const { data: recentLogs } = useLogsQuery({ limit: 8, offset: 0 });
 
@@ -101,10 +104,12 @@ function OverviewPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : '连通性测试失败')
   });
 
+  const health = proxy?.health;
   const stats = proxy?.stats;
   const totalToday = stats?.todayTotal ?? 0;
+  const finishedToday = totalToday - (stats?.todayPending ?? 0);
   const successRate =
-    totalToday > 0 ? `${Math.round(((stats?.todaySuccess ?? 0) / totalToday) * 100)}%` : '—';
+    finishedToday > 0 ? `${Math.round(((stats?.todaySuccess ?? 0) / finishedToday) * 100)}%` : '—';
 
   const lastCheck = proxy?.lastConnectivityCheck ?? null;
 
@@ -120,7 +125,7 @@ function OverviewPage() {
         {proxy?.state === 'error' && proxy.errorMessage && (
           <SentryAlertBanner
             tone='danger'
-            title='本地代理监听失败'
+            title='本地代理服务异常'
             description={proxy.errorMessage}
             actions={
               <Button size='sm' variant='outline' render={<Link to='/settings' />}>
@@ -131,6 +136,46 @@ function OverviewPage() {
           />
         )}
 
+        {health?.degraded && (
+          <SentryAlertBanner
+            tone='danger'
+            title='日志数据库暂不可用'
+            description='代理仍可转发请求。暂时仅保留最近 500 条内存摘要，正在尝试恢复。'
+          />
+        )}
+        {health && (
+          <details className='rounded-lg border border-border bg-card px-4 py-2.5 text-xs'>
+            <summary className='cursor-pointer font-semibold'>
+              运行健康监控
+              {(health.dropped > 0 || health.omitted > 0) && (
+                <span className='ml-3 text-amber-500'>
+                  已丢弃 {health.dropped} 条日志更新，跳过 {health.omitted} 次正文录制
+                </span>
+              )}
+            </summary>
+            <dl className='mt-3 grid grid-cols-4 gap-3'>
+              {Object.entries({
+                代理内存: Math.round(health.rss / 1048576) + ' MiB',
+                '活跃请求 / SSE': health.active + ' / ' + health.streams,
+                每秒请求: health.rps,
+                '事件循环延迟 P95': health.lag + ' ms',
+                待写入日志: health.queued,
+                丢弃日志更新: health.dropped,
+                数据库容量: (health.databaseBytes / 1048576).toFixed(1) + ' MiB',
+                进程运行时间:
+                  Math.floor(health.uptime / 3600) +
+                  ' 时 ' +
+                  Math.floor((health.uptime % 3600) / 60) +
+                  ' 分'
+              }).map(([name, value]) => (
+                <div key={name}>
+                  <dt className='text-muted-foreground'>{name}</dt>
+                  <dd className='font-mono-tabular mt-1'>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
         {/* Sentry-style Traffic Histogram + KPI Strip */}
         <section className='rounded-lg border border-border bg-card'>
           <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2.5'>
@@ -211,7 +256,7 @@ function OverviewPage() {
                   {totalToday}
                 </span>
                 <span className='font-mono-tabular text-[11px] text-muted-foreground'>
-                  本次 {stats?.sessionTotal ?? 0}
+                  本次 {stats?.sessionTotal ?? 0} · 进行中 {stats?.todayPending ?? 0}
                 </span>
               </div>
             </button>
@@ -560,7 +605,9 @@ function OverviewPage() {
                         </div>
                       </td>
                       <td className='px-3 py-2'>
-                        <span className='truncate text-foreground'>{item.clientLabel}</span>
+                        <span className='truncate text-foreground'>
+                          {logClientLabel(item, rules)}
+                        </span>
                       </td>
                       <td className='px-3 py-2'>
                         <ActionBadge action={item.action} />

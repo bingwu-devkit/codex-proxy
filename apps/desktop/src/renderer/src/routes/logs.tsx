@@ -1,3 +1,4 @@
+import { currentRuleForUnknown, logClientLabel } from '@/lib/log-client';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
@@ -114,6 +115,8 @@ function LogInspectorPane({
   onEnableBodyRecording: () => void;
   onCreateRuleFromLog: () => void;
 }) {
+  const { data: rules = [] } = useRules();
+  const currentRule = currentRuleForUnknown(detail, rules);
   const [onlyChangedHeaders, setOnlyChangedHeaders] = useState(true);
 
   const visibleDiff = useMemo(
@@ -171,7 +174,7 @@ function LogInspectorPane({
             <IconCopy className='size-3' />
             cURL
           </Button>
-          {detail.isUnknownClient && (
+          {detail.isUnknownClient && !currentRule && (
             <Button size='xs' className='h-6 px-2 text-[11px]' onClick={onCreateRuleFromLog}>
               <IconShieldPlus className='size-3' />
               建规则
@@ -233,7 +236,9 @@ function LogInspectorPane({
                 <div>
                   <dt className='text-[11px] text-muted-foreground'>命中规则 / 伪装档案</dt>
                   <dd className='mt-0.5 font-medium text-foreground'>
-                    {detail.ruleName ?? '未命中规则'}
+                    {currentRule
+                      ? `当时未命中，当前匹配 ${currentRule.name}`
+                      : (detail.ruleName ?? '未命中规则')}
                     {detail.targetProfileName ? ` → ${detail.targetProfileName}` : ''}
                   </dd>
                 </div>
@@ -302,7 +307,11 @@ function LogInspectorPane({
 
             {detail.errorMessage && (
               <div className='rounded-md border border-destructive/40 bg-[var(--scraps-alert-danger-bg)] p-3 text-danger-content'>
-                <div className='font-semibold'>错误信息</div>
+                <div className='font-semibold'>
+                  {detail.status === 'completed' && detail.action !== 'blocked'
+                    ? '转发提示'
+                    : '错误信息'}
+                </div>
                 <div className='font-mono-tabular mt-1 text-[11px]'>{detail.errorMessage}</div>
               </div>
             )}
@@ -509,6 +518,7 @@ function LogsPage() {
   const [statusGroup, setStatusGroup] = useState<LogStatusGroup>(searchParams.statusGroup ?? 'all');
   const [paused, setPaused] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(searchParams.selected ?? null);
+  const [clearStats, setClearStats] = useState(false);
   const [clearConfirmOpen, setClearConfirmOpen] = useState(false);
 
   const queryInput: Partial<LogQueryInput> = useMemo(
@@ -579,14 +589,16 @@ function LogsPage() {
   });
 
   const clearLogsMutation = useMutation({
-    mutationFn: () => window.desktop.logs.clear(),
+    mutationFn: () => window.desktop.logs.clear(clearStats),
     onSuccess: () => {
       setSelectedId(null);
       setClearConfirmOpen(false);
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.logsRoot });
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
+      setClearStats(false);
       toast.success('已清空全部本地请求日志');
-    }
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : '清空失败')
   });
 
   return (
@@ -610,7 +622,7 @@ function LogsPage() {
                 {ruleId === 'all'
                   ? '全部客户端'
                   : ruleId === '__unknown__'
-                    ? '仅未知客户端'
+                    ? '请求时未知'
                     : (rules.find((r) => r.id === ruleId)?.name ?? '规则筛选')}
               </SelectValue>
             </SelectTrigger>
@@ -619,7 +631,7 @@ function LogsPage() {
                 全部客户端
               </SelectItem>
               <SelectItem value='__unknown__' className='text-xs'>
-                仅未知客户端
+                请求时未知
               </SelectItem>
               {rules.map((r) => (
                 <SelectItem key={r.id} value={r.id} className='text-xs'>
@@ -792,6 +804,7 @@ function LogsPage() {
                     </thead>
                     <tbody>
                       {items.map((row) => {
+                        const clientLabel = logClientLabel(row, rules);
                         const isSelected = row.id === selectedId;
                         return (
                           <tr
@@ -823,11 +836,8 @@ function LogsPage() {
                               </div>
                             </td>
                             <td className='max-w-[200px] border-b border-border/70 px-3 py-2'>
-                              <span
-                                className='block truncate text-foreground'
-                                title={row.clientLabel}
-                              >
-                                {row.clientLabel}
+                              <span className='block truncate text-foreground' title={clientLabel}>
+                                {clientLabel}
                               </span>
                             </td>
                             <td className='border-b border-border/70 px-3 py-2 whitespace-nowrap'>
@@ -881,14 +891,28 @@ function LogsPage() {
       </div>
 
       {/* Clear Logs Confirm */}
-      <AlertDialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
+      <AlertDialog
+        open={clearConfirmOpen}
+        onOpenChange={(open) => {
+          setClearConfirmOpen(open);
+          if (!open) setClearStats(false);
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>确认清空全部本地请求日志？</AlertDialogTitle>
             <AlertDialogDescription>
-              此操作将永久删除磁盘与内存中的所有转发日志记录，且无法撤销。
+              此操作将永久删除当前数据库中的请求日志，且无法撤销。
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <label className='flex items-center gap-2 text-xs'>
+            <input
+              type='checkbox'
+              checked={clearStats}
+              onChange={(e) => setClearStats(e.target.checked)}
+            />
+            同时清空流量统计
+          </label>
           <AlertDialogFooter>
             <AlertDialogCancel>取消</AlertDialogCancel>
             <AlertDialogAction variant='destructive' onClick={() => clearLogsMutation.mutate()}>

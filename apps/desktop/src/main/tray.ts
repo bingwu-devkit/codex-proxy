@@ -33,6 +33,7 @@ export interface TrayCallbacks {
 }
 
 export class TrayManager {
+  private lastMenu = '';
   private tray: Tray | null = null;
   private readonly icons: Record<'running' | 'stopped' | 'warning', NativeImage>;
   private currentVariant: 'running' | 'stopped' | 'warning' = 'stopped';
@@ -75,6 +76,13 @@ export class TrayManager {
         ? '端口异常'
         : '已停止';
     const summaryLabel = proxyStatus.targetBaseUrl ? proxyText : '请先设置上游地址';
+    const key = JSON.stringify([
+      summaryLabel,
+      proxyStatus.running,
+      formatUpdateMenuLabel(updateState)
+    ]);
+    if (this.lastMenu === key) return;
+    this.lastMenu = key;
     this.tray.setToolTip('Codex Proxy — ' + summaryLabel);
     const menu = Menu.buildFromTemplate([
       {

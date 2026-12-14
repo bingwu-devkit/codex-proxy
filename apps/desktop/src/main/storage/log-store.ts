@@ -1,421 +1,267 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import type {
-  LogEntryDetail,
-  LogEntrySummary,
-  LogQueryInput,
-  LogQueryResult,
-  LogTrafficBucket,
-  SseSummary
-} from '@codex-proxy/contracts/logs';
+import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
+import type { LogEntryDetail, LogQueryInput } from '@codex-proxy/contracts/logs';
 import type { ProxyStats } from '@codex-proxy/contracts/proxy';
-import { atomicWriteFileSync, ensureDir } from '../utils/atomic-fs';
-import { buildMaskedCurlCommand, normalizeAndRedactHeaders } from '../utils/redact';
+import { RpcClient } from '../rpc';
+import { buildMaskedCurlCommand } from '../utils/redact';
+import { toSummary } from './entry';
+import type { DatabaseApi } from './worker';
+import type { Minute } from './database';
 
-export const BODY_TRUNCATE_BYTES = 256 * 1024; // 256 KB
-
-export function truncateBodyBuffer(
-  buffer: Buffer,
-  maxBytes = BODY_TRUNCATE_BYTES
-): {
-  text: string;
-  truncated: boolean;
-} {
-  if (buffer.byteLength <= maxBytes) {
-    return { text: buffer.toString('utf8'), truncated: false };
-  }
-  return {
-    text: buffer.subarray(0, maxBytes).toString('utf8'),
-    truncated: true
-  };
+export { BODY_TRUNCATE_BYTES, extractSseSummary, truncateBodyBuffer } from './entry';
+const MAX_BYTES = 32 * 1024 * 1024;
+const MAX_ROWS = 5000;
+const session = () => ({
+  sessionTotal: 0,
+  sessionRewritten: 0,
+  sessionSuccess: 0,
+  sessionError: 0
+});
+type Info = ReturnType<DatabaseApi['info']>;
+function estimate(entry: LogEntryDetail) {
+  const { requestBody, responseBody, sseSummary, ...metadata } = entry;
+  return (
+    Buffer.byteLength(JSON.stringify(metadata)) +
+    2 *
+      ((requestBody?.length ?? 0) +
+        (responseBody?.length ?? 0) +
+        (sseSummary?.errorPayload?.length ?? 0) +
+        (sseSummary?.headText.length ?? 0) +
+        (sseSummary?.tailText.length ?? 0))
+  );
 }
-
-export function extractSseSummary(rawText: string, truncated: boolean): SseSummary {
-  const lines = rawText.split(/\r?\n/);
-  let eventCount = 0;
-  let finalModel: string | null = null;
-  let finalStatus: string | null = null;
-  let errorPayload: string | null = null;
-
-  for (const line of lines) {
-    if (line.startsWith('event:')) {
-      eventCount += 1;
-      continue;
-    }
-    if (!line.startsWith('data:')) continue;
-    const payloadStr = line.slice(5).trim();
-    if (!payloadStr || payloadStr === '[DONE]') {
-      if (payloadStr === '[DONE]') {
-        finalStatus = finalStatus ?? 'completed';
-      }
-      continue;
-    }
-    if (eventCount === 0) eventCount += 1;
-    try {
-      const parsed = JSON.parse(payloadStr) as Record<string, unknown>;
-      const responseObj = parsed.response as Record<string, unknown> | undefined;
-      if (typeof parsed.model === 'string') finalModel = parsed.model;
-      if (typeof responseObj?.model === 'string') finalModel = responseObj.model;
-      if (typeof responseObj?.status === 'string') finalStatus = responseObj.status;
-      if (typeof parsed.status === 'string') finalStatus = parsed.status;
-      if (parsed.type === 'error' || parsed.error) {
-        errorPayload = JSON.stringify(parsed.error ?? parsed, null, 2);
-      }
-    } catch {
-      // Ignore non-JSON SSE chunks
-    }
-  }
-
-  const headText = rawText.slice(0, 2000);
-  const tailText = rawText.length > 2000 ? rawText.slice(-2000) : '';
-
-  return {
-    eventCount,
-    finalModel,
-    finalStatus,
-    errorPayload,
-    headText,
-    tailText,
-    truncated
-  };
-}
-
-function toSummary(detail: LogEntryDetail): LogEntrySummary {
-  return {
-    id: detail.id,
-    timestamp: detail.timestamp,
-    method: detail.method,
-    path: detail.path,
-    upstreamUrl: detail.upstreamUrl,
-    clientLabel: detail.clientLabel,
-    ruleId: detail.ruleId,
-    ruleName: detail.ruleName,
-    targetProfileId: detail.targetProfileId,
-    targetProfileName: detail.targetProfileName,
-    isUnknownClient: detail.isUnknownClient,
-    action: detail.action,
-    status: detail.status,
-    statusCode: detail.statusCode,
-    ttfbMs: detail.ttfbMs,
-    durationMs: detail.durationMs,
-    requestId: detail.requestId,
-    modelBefore: detail.modelBefore,
-    modelAfter: detail.modelAfter,
-    errorMessage: detail.errorMessage,
-    originator: detail.originator,
-    userAgent: detail.userAgent,
-    bodyRecorded: detail.bodyRecorded,
-    isSse: detail.isSse
-  };
-}
-
+type Row = { entry: LogEntryDetail; bytes: number };
 export class LogStore {
-  private readonly logsDir: string;
-  private readonly jsonlPath: string;
-  private entries: LogEntryDetail[] = [];
-  private retentionLimit: number;
-  private sessionStartedAt: string;
-  private dirtyCount = 0;
+  private readonly worker: Worker;
+  private readonly rpc: RpcClient<DatabaseApi>;
+  private cleared = new Set<string>();
+  private active = new Map<string, LogEntryDetail>();
+  private queue = new Map<string, Row>();
+  private minutes = new Map<number, Minute>();
+  private bytes = 0;
+  private inflight = 0;
+  private flushing: Promise<void> | null = null;
+  private timer: NodeJS.Timeout;
+  private stats = session();
+  private info: Info = {
+    todayPending: 0,
+    todayTotal: 0,
+    todayError: 0,
+    todaySuccess: 0,
+    todayRewritten: 0,
+    bytes: 0,
+    degraded: false
+  };
+  onCommit?: () => void;
+  private lastCheck = 0;
+  private closed = false;
+  dropped = 0;
+  omitted = 0;
+  constructor(
+    private dataDir: string,
+    limit = 50000,
+    workerFile = join(__dirname, 'database.js')
+  ) {
+    this.worker = new Worker(workerFile, { workerData: { dir: this.getLogsDir(), limit } });
+    this.rpc = new RpcClient((msg) => this.worker.postMessage(msg, []), 120000);
+    this.worker.on('message', (reply) => this.rpc.receive(reply));
+    this.worker.on('error', (error) => console.error('存储进程异常', error));
+    this.worker.on('exit', () => {
+      this.rpc.disconnect();
+      if (!this.closed) {
+        this.info.degraded = true;
 
-  constructor(dataDir: string, retentionLimit = 1000) {
-    this.logsDir = path.join(dataDir, 'logs');
-    this.jsonlPath = path.join(this.logsDir, 'requests.jsonl');
-    this.retentionLimit = Math.min(10000, Math.max(500, retentionLimit));
-    this.sessionStartedAt = new Date().toISOString();
-    ensureDir(this.logsDir);
-    this.loadFromDisk();
-  }
-
-  getLogsDir(): string {
-    return this.logsDir;
-  }
-
-  setRetentionLimit(limit: number): void {
-    this.retentionLimit = Math.min(10000, Math.max(500, limit));
-    if (this.entries.length > this.retentionLimit) {
-      this.entries = this.entries.slice(0, this.retentionLimit);
-      this.compactToDisk();
-    }
-  }
-
-  private loadFromDisk(): void {
-    if (!fs.existsSync(this.jsonlPath)) return;
-    try {
-      const content = fs.readFileSync(this.jsonlPath, 'utf8');
-      const map = new Map<string, LogEntryDetail>();
-      for (const line of content.split(/\r?\n/)) {
-        const trimmed = line.trim();
-        if (!trimmed) continue;
-        try {
-          const entry = JSON.parse(trimmed) as LogEntryDetail;
-          if (entry && typeof entry.id === 'string') {
-            // Re-enforce redaction on load for defense in depth
-            entry.requestHeadersBefore = normalizeAndRedactHeaders(
-              entry.requestHeadersBefore ?? {}
-            );
-            entry.requestHeadersAfter = normalizeAndRedactHeaders(entry.requestHeadersAfter ?? {});
-            entry.responseHeaders = normalizeAndRedactHeaders(entry.responseHeaders ?? {});
-            map.set(entry.id, entry);
-          }
-        } catch {
-          // Ignore malformed line
-        }
+        process.emitWarning('存储线程退出');
+        this.onFailure?.();
       }
-      this.entries = Array.from(map.values())
-        .toSorted((a, b) => b.timestamp.localeCompare(a.timestamp))
-        .slice(0, this.retentionLimit);
-    } catch {
-      this.entries = [];
-    }
+    });
+    this.timer = setInterval(() => this.flush(), 200);
+    this.flush();
   }
-
-  addEntry(entry: LogEntryDetail): LogEntrySummary {
-    const sanitized: LogEntryDetail = {
-      ...entry,
-      requestHeadersBefore: normalizeAndRedactHeaders(entry.requestHeadersBefore),
-      requestHeadersAfter: normalizeAndRedactHeaders(entry.requestHeadersAfter),
-      responseHeaders: normalizeAndRedactHeaders(entry.responseHeaders)
+  onFailure?: () => void;
+  getLogsDir() {
+    return join(this.dataDir, 'logs');
+  }
+  getStats(): ProxyStats {
+    const { todaySuccess, todayRewritten, todayError, todayTotal } = this.info;
+    return {
+      ...this.stats,
+      todayPending: this.info.todayPending,
+      todaySuccess,
+      todayRewritten,
+      todayError,
+      todayTotal
     };
-    this.entries.unshift(sanitized);
-
-    if (this.entries.length > this.retentionLimit) {
-      this.entries = this.entries.slice(0, this.retentionLimit);
-      this.compactToDisk();
-    } else {
-      this.appendLine(sanitized);
-    }
-
-    return toSummary(sanitized);
   }
-
-  updateEntry(id: string, patch: Partial<LogEntryDetail>): LogEntrySummary | null {
-    const idx = this.entries.findIndex((e) => e.id === id);
-    if (idx < 0) return null;
-
-    const current = this.entries[idx];
-    const updated: LogEntryDetail = {
-      ...current,
-      ...patch,
-      requestHeadersBefore: patch.requestHeadersBefore
-        ? normalizeAndRedactHeaders(patch.requestHeadersBefore)
-        : current.requestHeadersBefore,
-      requestHeadersAfter: patch.requestHeadersAfter
-        ? normalizeAndRedactHeaders(patch.requestHeadersAfter)
-        : current.requestHeadersAfter,
-      responseHeaders: patch.responseHeaders
-        ? normalizeAndRedactHeaders(patch.responseHeaders)
-        : current.responseHeaders
+  get health() {
+    return {
+      queued: this.queue.size + this.inflight,
+      dropped: this.dropped,
+      omitted: this.omitted,
+      databaseBytes: this.info.bytes,
+      degraded: this.info.degraded
     };
-
-    this.entries[idx] = updated;
-    this.dirtyCount += 1;
-
-    if (this.dirtyCount >= 200) {
-      this.compactToDisk();
-    } else {
-      this.appendLine(updated);
-    }
-
-    return toSummary(updated);
   }
-
-  private appendLine(entry: LogEntryDetail): void {
+  get canRecord() {
+    return (
+      !this.info.degraded && this.bytes < MAX_BYTES * 0.8 && this.queue.size + this.inflight < 4000
+    );
+  }
+  private count(entry: LogEntryDetail, isNew: boolean) {
+    const time = Math.floor(Date.parse(entry.timestamp) / 60000) * 60000;
+    let m = this.minutes.get(time);
+    if (!m) {
+      m = { time, total: 0, rewritten: 0, ok: 0, other: 0, client: 0, server: 0 };
+      this.minutes.set(time, m);
+    }
+    if (isNew) {
+      this.stats.sessionTotal++;
+      m.total++;
+      if (entry.action === 'rewritten') {
+        this.stats.sessionRewritten++;
+        m.rewritten++;
+      }
+    }
+    if (entry.status === 'pending') return;
+    const code = entry.statusCode ?? 0;
+    if (entry.status === 'error' || code >= 500) {
+      m.server++;
+      this.stats.sessionError++;
+    } else if (code >= 400) {
+      m.client++;
+      this.stats.sessionError++;
+    } else if (code >= 200 && code < 300) {
+      m.ok++;
+      this.stats.sessionSuccess++;
+    } else m.other++;
+  }
+  private enqueue(entry: LogEntryDetail) {
+    const prior = this.queue.get(entry.id);
+    const base = this.bytes - (prior?.bytes ?? 0);
+    let bytes = estimate(entry);
+    if (base + bytes > MAX_BYTES && entry.bodyRecorded) {
+      entry = {
+        ...entry,
+        requestBody: null,
+        responseBody: null,
+        sseSummary: null,
+        bodyRecorded: false
+      };
+      this.omitted++;
+      bytes = estimate(entry);
+    }
+    if (base + bytes > MAX_BYTES || (!prior && this.queue.size + this.inflight >= MAX_ROWS)) {
+      this.dropped++;
+      return;
+    }
+    this.bytes = base + bytes;
+    this.queue.set(entry.id, { entry, bytes });
+    if (this.queue.size >= 100) this.flush();
+  }
+  addEntry(entry: LogEntryDetail) {
+    this.count(entry, true);
+    if (entry.status === 'pending') this.active.set(entry.id, entry);
+    this.enqueue(entry);
+    return toSummary(entry);
+  }
+  updateEntry(id: string, patch: Partial<LogEntryDetail>) {
+    const current = this.active.get(id);
+    if (!current) return null;
+    const entry = { ...current, ...patch };
+    if (entry.status !== 'pending') {
+      this.active.delete(id);
+      this.count(entry, false);
+    } else this.active.set(id, entry);
+    if (!this.cleared.has(id)) this.enqueue(entry);
+    if (entry.status !== 'pending') this.cleared.delete(id);
+    return toSummary(entry);
+  }
+  private flush() {
+    if (this.flushing || this.closed) return;
+    if (!this.queue.size && !this.minutes.size && Date.now() - this.lastCheck < 3000) return;
+    const entries: LogEntryDetail[] = [];
+    let bytes = 0;
+    for (const [id, row] of this.queue) {
+      this.queue.delete(id);
+      entries.push(row.entry);
+      bytes += row.bytes;
+      if (entries.length === 100) break;
+    }
+    const minutes = [...this.minutes.values()];
+    this.minutes.clear();
+    this.inflight = entries.length;
+    this.lastCheck = Date.now();
+    const api = this.rpc.api;
+    this.flushing = (
+      entries.length || minutes.length ? api.write({ entries, minutes }) : api.info()
+    )
+      .then((info) => {
+        this.info = info;
+        if (entries.length) this.onCommit?.();
+      })
+      .catch((error) => {
+        console.error(error);
+        this.dropped += entries.length;
+        this.info.degraded = true;
+      })
+      .finally(() => {
+        this.inflight = 0;
+        this.bytes -= bytes;
+        this.flushing = null;
+        if (this.queue.size >= 100) this.flush();
+      });
+  }
+  async drain() {
+    do {
+      this.flush();
+      await this.flushing;
+    } while (this.flushing || this.queue.size || this.minutes.size);
+  }
+  async close() {
+    clearInterval(this.timer);
+    await this.drain();
+    this.closed = true;
     try {
-      ensureDir(this.logsDir);
-      fs.appendFileSync(this.jsonlPath, `${JSON.stringify(entry)}\n`, 'utf8');
-    } catch (error) {
-      console.error('Failed to append request log:', error);
+      await this.rpc.api.close();
+    } finally {
+      await this.worker.terminate();
     }
   }
-
-  private compactToDisk(): void {
-    this.dirtyCount = 0;
-    try {
-      const lines = this.entries
-        .toReversed()
-        .map((e) => JSON.stringify(e))
-        .join('\n');
-      atomicWriteFileSync(this.jsonlPath, lines ? `${lines}\n` : '');
-    } catch (error) {
-      console.error('Failed to compact request logs:', error);
-    }
+  setRetentionLimit(limit: number) {
+    return this.rpc.api.setLimit(limit);
   }
-
-  getDetail(id: string): LogEntryDetail | null {
-    const found = this.entries.find((e) => e.id === id);
-    return found ? structuredClone(found) : null;
-  }
-
-  buildCurl(id: string): string {
-    const entry = this.entries.find((e) => e.id === id);
-    if (!entry) {
-      throw new Error('未找到对应的请求日志');
+  async clear(stats = false) {
+    if (this.info.degraded) throw new Error('数据库暂不可用，无法清空日志');
+    if (stats) {
+      this.active.clear();
+      this.cleared.clear();
+    } else for (const id of this.active.keys()) this.cleared.add(id);
+    for (const row of this.queue.values()) this.bytes -= row.bytes;
+    this.queue.clear();
+    if (stats) {
+      this.stats = session();
+      this.minutes.clear();
     }
+    const result = await this.rpc.api.clear(stats);
+    this.info = result;
+  }
+  query(input: Partial<LogQueryInput> = {}) {
+    return this.rpc.api.query(input);
+  }
+  getDetail(id: string) {
+    return this.rpc.api.detail(id);
+  }
+  exportJson(input: Partial<LogQueryInput>, path: string) {
+    return this.drain().then(() => this.rpc.api.exportJson(input, path));
+  }
+  async buildCurl(id: string) {
+    const entry = await this.getDetail(id);
+    if (!entry) throw new Error('未找到对应的请求日志');
     return buildMaskedCurlCommand({
       method: entry.method,
       url: entry.upstreamUrl,
       headers: entry.requestHeadersAfter,
       body: entry.requestBody
     });
-  }
-
-  clear(): void {
-    this.entries = [];
-    this.dirtyCount = 0;
-    atomicWriteFileSync(this.jsonlPath, '');
-  }
-
-  private filterEntries(input: Partial<LogQueryInput>): LogEntryDetail[] {
-    const search = input.search?.trim().toLowerCase() ?? '';
-    const ruleId = input.ruleId && input.ruleId !== 'all' ? input.ruleId : null;
-    const action = input.action && input.action !== 'all' ? input.action : null;
-    const statusGroup = input.statusGroup && input.statusGroup !== 'all' ? input.statusGroup : null;
-
-    return this.entries.filter((entry) => {
-      if (ruleId) {
-        if (ruleId === '__unknown__') {
-          if (!entry.isUnknownClient) return false;
-        } else if (entry.ruleId !== ruleId) {
-          return false;
-        }
-      }
-      if (action && entry.action !== action) return false;
-
-      if (statusGroup) {
-        const code = entry.statusCode;
-        if (statusGroup === '2xx' && !(code !== null && code >= 200 && code < 300)) return false;
-        if (statusGroup === '4xx' && !(code !== null && code >= 400 && code < 500)) return false;
-        if (statusGroup === '5xx' && !(code !== null && code >= 500)) return false;
-        if (
-          statusGroup === 'error' &&
-          !(entry.status === 'error' || (code !== null && code >= 400))
-        ) {
-          return false;
-        }
-      }
-
-      if (search) {
-        const haystack = [
-          entry.path,
-          entry.upstreamUrl,
-          entry.clientLabel,
-          entry.ruleName ?? '',
-          entry.modelBefore ?? '',
-          entry.modelAfter ?? '',
-          entry.requestId ?? '',
-          entry.originator,
-          entry.userAgent,
-          entry.errorMessage ?? ''
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(search)) return false;
-      }
-
-      return true;
-    });
-  }
-
-  query(input: Partial<LogQueryInput> = {}): LogQueryResult {
-    const filtered = this.filterEntries(input);
-    const offset = Math.max(0, input.offset ?? 0);
-    const limit = Math.min(2000, Math.max(1, input.limit ?? 200));
-    const items = filtered.slice(offset, offset + limit).map(toSummary);
-
-    return {
-      items,
-      total: filtered.length,
-      buckets: this.buildTrafficBuckets(filtered)
-    };
-  }
-
-  queryDetailsForExport(input: Partial<LogQueryInput> = {}): LogEntryDetail[] {
-    return this.filterEntries(input).map((e) => structuredClone(e));
-  }
-
-  buildTrafficBuckets(sourceEntries?: LogEntryDetail[], bucketCount = 24): LogTrafficBucket[] {
-    const list = sourceEntries ?? this.entries;
-    const nowMs = Date.now();
-    // Use 5-minute buckets over the last 2 hours (24 buckets) for crisp Sentry-style histogram
-    const bucketMs = 5 * 60 * 1000;
-    const alignedEnd = Math.ceil(nowMs / bucketMs) * bucketMs;
-    const startMs = alignedEnd - bucketCount * bucketMs;
-
-    const buckets: LogTrafficBucket[] = Array.from({ length: bucketCount }, (_, idx) => {
-      const ts = startMs + idx * bucketMs;
-      const d = new Date(ts);
-      const hh = String(d.getHours()).padStart(2, '0');
-      const mm = String(d.getMinutes()).padStart(2, '0');
-      return {
-        label: `${hh}:${mm}`,
-        timestamp: ts,
-        ok: 0,
-        clientErr: 0,
-        serverErr: 0
-      };
-    });
-
-    for (const entry of list) {
-      const ts = Date.parse(entry.timestamp);
-      if (Number.isNaN(ts) || ts < startMs || ts > alignedEnd) continue;
-      const idx = Math.min(bucketCount - 1, Math.max(0, Math.floor((ts - startMs) / bucketMs)));
-      const code = entry.statusCode;
-      if (entry.status === 'error' || (code !== null && code >= 500)) {
-        buckets[idx].serverErr += 1;
-      } else if (code !== null && code >= 400) {
-        buckets[idx].clientErr += 1;
-      } else if (code !== null && code >= 200 && code < 400) {
-        buckets[idx].ok += 1;
-      }
-    }
-
-    return buckets;
-  }
-
-  getStats(): ProxyStats {
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-
-    let sessionTotal = 0;
-    let sessionRewritten = 0;
-    let sessionSuccess = 0;
-    let sessionError = 0;
-    let todayTotal = 0;
-    let todayRewritten = 0;
-    let todaySuccess = 0;
-    let todayError = 0;
-
-    for (const entry of this.entries) {
-      const isSuccess =
-        entry.statusCode !== null && entry.statusCode >= 200 && entry.statusCode < 300;
-      const isError =
-        entry.status === 'error' || (entry.statusCode !== null && entry.statusCode >= 400);
-      const isRewritten = entry.action === 'rewritten';
-
-      if (entry.timestamp >= this.sessionStartedAt) {
-        sessionTotal += 1;
-        if (isRewritten) sessionRewritten += 1;
-        if (isSuccess) sessionSuccess += 1;
-        if (isError) sessionError += 1;
-      }
-
-      if (entry.timestamp >= todayStart) {
-        todayTotal += 1;
-        if (isRewritten) todayRewritten += 1;
-        if (isSuccess) todaySuccess += 1;
-        if (isError) todayError += 1;
-      }
-    }
-
-    return {
-      sessionTotal,
-      sessionRewritten,
-      sessionSuccess,
-      sessionError,
-      todayTotal,
-      todayRewritten,
-      todaySuccess,
-      todayError
-    };
   }
 }

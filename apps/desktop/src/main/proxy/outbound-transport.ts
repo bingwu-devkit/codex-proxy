@@ -85,7 +85,8 @@ function openConnectTunnel(
   proxyUrl: URL,
   targetHost: string,
   targetPort: number,
-  timeoutMs: number
+  timeoutMs: number,
+  signal?: AbortSignal
 ): Promise<net.Socket> {
   return new Promise((resolve, reject) => {
     const proxyPort = Number(proxyUrl.port || (proxyUrl.protocol === 'https:' ? 443 : 80));
@@ -102,6 +103,7 @@ function openConnectTunnel(
       host: proxyUrl.hostname,
       port: proxyPort,
       method: 'CONNECT',
+      signal,
       path: `${targetHost}:${targetPort}`,
       headers
     });
@@ -151,6 +153,7 @@ function openConnectTunnel(
 }
 
 export interface OutboundRequestParams {
+  signal?: AbortSignal;
   targetUrl: URL;
   method: string;
   headers: OutgoingHttpHeaders;
@@ -169,6 +172,7 @@ export async function createOutboundHttpRequest(
   params: OutboundRequestParams
 ): Promise<ClientRequest> {
   const { targetUrl, method, headers, proxyUrl, connectTimeoutMs, onResponse } = params;
+  const deadline = Date.now() + connectTimeoutMs;
   const isHttpsTarget = targetUrl.protocol === 'https:';
   const targetPort = Number(targetUrl.port || (isHttpsTarget ? 443 : 80));
   const pathWithQuery = `${targetUrl.pathname}${targetUrl.search}`;
@@ -222,8 +226,13 @@ export async function createOutboundHttpRequest(
       proxyUrl,
       targetUrl.hostname,
       targetPort,
-      connectTimeoutMs
+      connectTimeoutMs,
+      params.signal
     );
+    if (params.signal?.aborted) {
+      tunnelSocket.destroy();
+      params.signal.throwIfAborted();
+    }
     const tlsSocket = tls.connect({
       socket: tunnelSocket,
       servername: targetUrl.hostname
@@ -246,13 +255,16 @@ export async function createOutboundHttpRequest(
     );
   }
 
-  timer = setTimeout(() => {
-    const timeoutErr = new Error(
-      `上游连接或首包响应超时（>${Math.round(connectTimeoutMs / 1000)}s）`
-    ) as NodeJS.ErrnoException;
-    timeoutErr.code = 'ETIMEDOUT';
-    req.destroy(timeoutErr);
-  }, connectTimeoutMs);
+  timer = setTimeout(
+    () => {
+      const timeoutErr = new Error(
+        `上游连接或首包响应超时（>${Math.round(connectTimeoutMs / 1000)}s）`
+      ) as NodeJS.ErrnoException;
+      timeoutErr.code = 'ETIMEDOUT';
+      req.destroy(timeoutErr);
+    },
+    Math.max(1, deadline - Date.now())
+  );
 
   req.once('close', () => {
     if (timer) {

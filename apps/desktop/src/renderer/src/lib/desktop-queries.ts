@@ -110,17 +110,11 @@ export function useDesktopEventSync() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    let logsInvalidationTimer: ReturnType<typeof setTimeout> | null = null;
-    const scheduleLogsRefresh = (updatedId?: string) => {
-      if (updatedId) {
-        void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.logDetail(updatedId) });
-      }
-      if (logsInvalidationTimer) return;
-      logsInvalidationTimer = setTimeout(() => {
-        logsInvalidationTimer = null;
-        void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.logsRoot });
-      }, 150);
+    const scheduleLogsRefresh = () => {
+      if (document.hidden) return;
+      void queryClient.invalidateQueries({ queryKey: ['logs'] });
     };
+    document.addEventListener('visibilitychange', scheduleLogsRefresh);
 
     const goToUpdatesSection = () => {
       void navigate({ to: '/settings', hash: 'about-updates' }).then(() => {
@@ -143,11 +137,11 @@ export function useDesktopEventSync() {
       window.desktop.events.onDiscoveredUpdated((clients) => {
         queryClient.setQueryData(desktopQueryKeys.discovered, clients);
       }),
-      window.desktop.events.onLogEntryAdded((entry) => {
-        scheduleLogsRefresh(entry.id);
+      window.desktop.events.onLogEntryAdded(() => {
+        scheduleLogsRefresh();
       }),
-      window.desktop.events.onLogEntryUpdated((entry) => {
-        scheduleLogsRefresh(entry.id);
+      window.desktop.events.onLogEntryUpdated(() => {
+        scheduleLogsRefresh();
       }),
       window.desktop.events.onTrayMinimizedHint(() => {
         toast.info(
@@ -178,7 +172,7 @@ export function useDesktopEventSync() {
     ];
 
     return () => {
-      if (logsInvalidationTimer) clearTimeout(logsInvalidationTimer);
+      document.removeEventListener('visibilitychange', scheduleLogsRefresh);
       for (const unsub of unsubs) unsub();
     };
   }, [navigate, queryClient]);

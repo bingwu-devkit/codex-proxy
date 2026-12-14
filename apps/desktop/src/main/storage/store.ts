@@ -1,3 +1,10 @@
+import {
+  BUILTIN_RULE_CODEX_APP_ID,
+  BUILTIN_RULE_CODEX_CLI_ID,
+  matchClientRule,
+  matchFingerprint
+} from '../../shared/client-matching';
+export { BUILTIN_RULE_CODEX_APP_ID, BUILTIN_RULE_CODEX_CLI_ID } from '../../shared/client-matching';
 import { validateUpstreamUrl } from '../utils/url-validation';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -19,9 +26,6 @@ export const BUILTIN_PROFILE_CODEX_DESKTOP_ID = BUILTIN_PROFILE_CODEX_APP_ID;
 export const BUILTIN_PROFILE_CODEX_CLI_ID = 'builtin-codex-cli';
 
 export const BUILTIN_RULE_JETBRAINS_ID = 'builtin-jetbrains-ide';
-export const BUILTIN_RULE_CODEX_APP_ID = 'builtin-codex-app';
-export const BUILTIN_RULE_CODEX_CLI_ID = 'builtin-codex-cli';
-
 export const DEFAULT_CODEX_APP_ORIGINATOR = 'Codex Desktop';
 export const DEFAULT_CODEX_APP_VERSION = '0.171.0-alpha.13.2';
 export const DEFAULT_CODEX_APP_CLIENT_VERSION = '26.1120.50957';
@@ -194,6 +198,7 @@ export class AppStore {
     const rulesState = this.loadRulesState();
     this.rules = rulesState.rules;
     this.discovered = rulesState.discovered;
+    if (this.removeMatchedFingerprints()) this.persistRulesState();
   }
 
   private loadSettings(): AppSettings {
@@ -315,7 +320,11 @@ export class AppStore {
 
     const payload: RulesFilePayload = {
       rules,
-      discovered: Array.isArray(raw.discovered) ? raw.discovered.slice(0, 50) : []
+      discovered: Array.isArray(raw.discovered)
+        ? raw.discovered
+            .filter((d) => typeof d?.originator === 'string' && typeof d?.userAgent === 'string')
+            .slice(0, 50)
+        : []
     };
     if (changed) {
       writeJsonFileSync(this.rulesFile, payload);
@@ -422,7 +431,13 @@ export class AppStore {
       learned: nextLearned,
       updatedAt: now
     };
-    writeJsonFileSync(this.profilesFile, this.profiles);
+    this.profilesTimer ??= setTimeout(() => {
+      try {
+        this.flushProfiles();
+      } catch (e) {
+        console.error(e);
+      }
+    }, 500);
     return true;
   }
 
@@ -439,6 +454,9 @@ export class AppStore {
   }
 
   // ---- Rules & Discovered Clients ----
+  matchRule(headers: Record<string, string>) {
+    return matchClientRule(headers, this.rules);
+  }
   listRules(): ClientRule[] {
     return this.rules.map((r) => ({
       ...r,
@@ -505,6 +523,7 @@ export class AppStore {
       this.rules.push(saved);
     }
 
+    this.removeMatchedFingerprints();
     this.persistRulesState();
     return { ...saved, matchers: saved.matchers.map((m) => ({ ...m })) };
   }
@@ -520,6 +539,7 @@ export class AppStore {
     }
     defaults.priority = this.rules[idx].priority;
     this.rules[idx] = defaults;
+    this.removeMatchedFingerprints();
     this.persistRulesState();
     return { ...defaults, matchers: defaults.matchers.map((m) => ({ ...m })) };
   }
@@ -554,6 +574,12 @@ export class AppStore {
     return this.listRules();
   }
 
+  private removeMatchedFingerprints(): boolean {
+    const previousCount = this.discovered.length;
+    this.discovered = this.discovered.filter((client) => !matchFingerprint(client, this.rules));
+    return previousCount !== this.discovered.length;
+  }
+
   listDiscoveredClients(): DiscoveredClient[] {
     return this.discovered.map((d) => ({ ...d }));
   }
@@ -568,6 +594,10 @@ export class AppStore {
     const userAgent = params.userAgent.trim();
     if (!originator && !userAgent) return this.listDiscoveredClients();
 
+    // The rule may have changed while the upstream response was in flight.
+    if (matchFingerprint({ originator, userAgent }, this.rules))
+      return this.listDiscoveredClients();
+
     const fingerprintKey = `${originator.toLowerCase()}||${userAgent.toLowerCase()}`;
     const now = new Date().toISOString();
     const existingIdx = this.discovered.findIndex(
@@ -576,13 +606,14 @@ export class AppStore {
 
     if (existingIdx >= 0) {
       const existing = this.discovered[existingIdx];
-      this.discovered[existingIdx] = {
+      this.discovered.splice(existingIdx, 1);
+      this.discovered.unshift({
         ...existing,
         lastSeenAt: now,
         hitCount: existing.hitCount + 1,
         lastStatusCode: params.statusCode ?? existing.lastStatusCode,
         lastPath: params.path
-      };
+      });
     } else {
       this.discovered.unshift({
         id: randomUUID(),
@@ -596,12 +627,17 @@ export class AppStore {
       });
     }
 
-    this.discovered.sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
     if (this.discovered.length > 50) {
       this.discovered = this.discovered.slice(0, 50);
     }
 
-    this.persistRulesState();
+    this.discoveryTimer ??= setTimeout(() => {
+      try {
+        this.flushDiscovery();
+      } catch (e) {
+        console.error(e);
+      }
+    }, 500);
     return this.listDiscoveredClients();
   }
 
@@ -610,6 +646,20 @@ export class AppStore {
     this.persistRulesState();
   }
 
+  private profilesTimer?: NodeJS.Timeout;
+  flushProfiles() {
+    if (!this.profilesTimer) return;
+    clearTimeout(this.profilesTimer);
+    this.profilesTimer = undefined;
+    writeJsonFileSync(this.profilesFile, this.profiles);
+  }
+  private discoveryTimer?: NodeJS.Timeout;
+  flushDiscovery() {
+    if (!this.discoveryTimer) return;
+    clearTimeout(this.discoveryTimer);
+    this.discoveryTimer = undefined;
+    this.persistRulesState();
+  }
   private persistRulesState(): void {
     const payload: RulesFilePayload = {
       rules: this.rules,

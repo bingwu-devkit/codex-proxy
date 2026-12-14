@@ -24,7 +24,8 @@ const nodeBuiltins = new Set([
 
 try {
   const builtTests = [];
-  for (const entry of testFiles) {
+  const worker = path.join(desktopRoot, 'src/main/storage/worker.ts');
+  for (const entry of [worker, ...testFiles]) {
     const baseName = path.basename(entry, '.ts');
     await build({
       configFile: false,
@@ -46,11 +47,12 @@ try {
         }
       }
     });
-    builtTests.push(path.join(outDir, `${baseName}.mjs`));
+    if (entry !== worker) builtTests.push(path.join(outDir, `${baseName}.mjs`));
   }
 
   execFileSync(process.execPath, ['--test', ...builtTests], {
     stdio: 'inherit',
+    env: { ...process.env, TEST_DB_WORKER: path.join(outDir, 'worker.mjs') },
     cwd: desktopRoot
   });
 } finally {
