@@ -12,12 +12,7 @@ import { Separator } from '@/components/ui/separator';
 import { SentryBadge, StatusDot } from '@/components/sentry/status-primitives';
 import { ThemeModeToggle } from '@/components/themes/theme-mode-toggle';
 import { APP_NAV_ITEMS } from '@/config/nav-config';
-import {
-  desktopQueryKeys,
-  useAppInfo,
-  useCodexConfigStatus,
-  useProxyStatus
-} from '@/lib/desktop-queries';
+import { desktopQueryKeys, useAppInfo, useProxyStatus } from '@/lib/desktop-queries';
 import { SidebarToggle } from './sidebar-toggle';
 
 const FALLBACK_GITHUB_URL = 'https://github.com/bingwu-devkit/codex-proxy';
@@ -35,7 +30,6 @@ export default function Header() {
   const { pathname } = useLocation();
   const queryClient = useQueryClient();
   const { data: proxy } = useProxyStatus();
-  const { data: codex } = useCodexConfigStatus();
   const { data: appInfo } = useAppInfo();
 
   const currentNav =
@@ -54,7 +48,7 @@ export default function Header() {
       if (next.state === 'error' && next.errorMessage) {
         toast.error(next.errorMessage);
       } else if (next.state === 'waiting_config') {
-        toast.warning('未检测到有效的 config.toml 目标 base_url，请先在 Codex 中完成配置');
+        toast.warning('请先设置上游地址');
       } else {
         toast.success(next.running ? `代理已启动（${next.listenUrl}）` : '代理服务已停止');
       }
@@ -70,8 +64,6 @@ export default function Header() {
       .openExternal({ url })
       .catch((err) => toast.error(err instanceof Error ? err.message : '打开 GitHub 链接失败'));
   };
-
-  const isTakenOverStopped = !proxy?.running && codex?.state === 'TakenOver';
 
   return (
     <header className='flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/80 px-3 backdrop-blur-xs md:px-4'>
@@ -92,25 +84,19 @@ export default function Header() {
       </div>
 
       <div className='flex shrink-0 items-center gap-2'>
-        {/* Read-only forwarding target pill derived from config.toml */}
         <div className='hidden items-center sm:flex'>
           {proxy?.targetBaseUrl ? (
             <div
               className='flex items-center gap-1.5 rounded-md border border-border bg-background/80 px-2 py-1 text-xs'
-              title={`转发目标（来自 config.toml · ${proxy.targetProvider ?? ''}）：${proxy.targetBaseUrl}`}
+              title={proxy.targetBaseUrl}
             >
               <IconArrowRight className='size-3 text-info' />
               <span className='font-mono-tabular max-w-44 truncate text-[11px] font-medium text-foreground'>
                 {formatHostPreview(proxy.targetBaseUrl)}
               </span>
-              {proxy.targetProvider && (
-                <span className='font-mono-tabular hidden rounded bg-secondary px-1 py-0.25 text-[10px] text-muted-foreground md:inline'>
-                  {proxy.targetProvider}
-                </span>
-              )}
             </div>
           ) : (
-            <SentryBadge tone='warning'>未检测到目标 base_url</SentryBadge>
+            <SentryBadge tone='warning'>未设置上游地址</SentryBadge>
           )}
         </div>
 
@@ -120,7 +106,7 @@ export default function Header() {
             tone={
               proxy?.state === 'error'
                 ? 'danger'
-                : isTakenOverStopped
+                : !proxy?.targetBaseUrl
                   ? 'warning'
                   : proxy?.running
                     ? 'success'
@@ -134,7 +120,7 @@ export default function Header() {
           <Button
             size='xs'
             variant={proxy?.running ? 'outline' : 'default'}
-            disabled={toggleProxyMutation.isPending}
+            disabled={!proxy?.targetBaseUrl || toggleProxyMutation.isPending}
             onClick={() => toggleProxyMutation.mutate()}
             className='ml-1 h-5 px-2 text-[11px]'
           >

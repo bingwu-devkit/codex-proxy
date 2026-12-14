@@ -20,7 +20,6 @@ const desktop: DesktopApi = {
     start: () => ipcRenderer.invoke(ipcChannels.proxy.start),
     stop: () => ipcRenderer.invoke(ipcChannels.proxy.stop),
     restart: () => ipcRenderer.invoke(ipcChannels.proxy.restart),
-    syncPortToCodex: () => ipcRenderer.invoke(ipcChannels.proxy.syncPortToCodex),
     testConnectivity: () => ipcRenderer.invoke(ipcChannels.proxy.testConnectivity)
   },
   rules: {
@@ -38,15 +37,6 @@ const desktop: DesktopApi = {
     save: (input) => ipcRenderer.invoke(ipcChannels.profiles.save, input),
     resetLearned: (id) => ipcRenderer.invoke(ipcChannels.profiles.resetLearned, id)
   },
-  codexConfig: {
-    inspect: () => ipcRenderer.invoke(ipcChannels.codexConfig.inspect),
-    setPath: (input) => ipcRenderer.invoke(ipcChannels.codexConfig.setPath, input),
-    takeover: () => ipcRenderer.invoke(ipcChannels.codexConfig.takeover),
-    restore: () => ipcRenderer.invoke(ipcChannels.codexConfig.restore),
-    resolveConflict: (input) => ipcRenderer.invoke(ipcChannels.codexConfig.resolveConflict, input),
-    listBackups: () => ipcRenderer.invoke(ipcChannels.codexConfig.listBackups),
-    rollbackBackup: (id) => ipcRenderer.invoke(ipcChannels.codexConfig.rollbackBackup, id)
-  },
   logs: {
     query: (input) => ipcRenderer.invoke(ipcChannels.logs.query, input),
     getDetail: (id) => ipcRenderer.invoke(ipcChannels.logs.getDetail, id),
@@ -61,7 +51,6 @@ const desktop: DesktopApi = {
   system: {
     openPath: (input) => ipcRenderer.invoke(ipcChannels.system.openPath, input),
     openExternal: (input) => ipcRenderer.invoke(ipcChannels.system.openExternal, input),
-    pickConfigFile: () => ipcRenderer.invoke(ipcChannels.system.pickConfigFile),
     getPaths: () => ipcRenderer.invoke(ipcChannels.system.getPaths),
     getAppInfo: () => ipcRenderer.invoke(ipcChannels.system.getAppInfo)
   },
@@ -75,7 +64,6 @@ const desktop: DesktopApi = {
     onProxyStatusChanged: (cb) => subscribe(ipcEvents.proxyStatusChanged, cb),
     onDiscoveredUpdated: (cb) => subscribe(ipcEvents.rulesDiscoveredUpdated, cb),
     onProfilesUpdated: (cb) => subscribe(ipcEvents.profilesUpdated, cb),
-    onCodexConfigStateChanged: (cb) => subscribe(ipcEvents.codexConfigStateChanged, cb),
     onLogEntryAdded: (cb) => subscribe(ipcEvents.logsEntryAdded, cb),
     onLogEntryUpdated: (cb) => subscribe(ipcEvents.logsEntryUpdated, cb),
     onTrayMinimizedHint: (cb) => subscribe(ipcEvents.trayMinimizedHint, cb),

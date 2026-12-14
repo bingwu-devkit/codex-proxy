@@ -1,3 +1,4 @@
+import { validateUpstreamUrl } from '../utils/url-validation';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type {
@@ -199,6 +200,10 @@ export class AppStore {
     const raw = readJsonFileSync<Record<string, unknown>>(this.settingsFile);
     const parsed = appSettingsSchema.safeParse(raw ?? {});
     const settings = parsed.success ? parsed.data : appSettingsSchema.parse({});
+    if (settings.upstreamUrl) {
+      const result = validateUpstreamUrl(settings.upstreamUrl, settings.host, settings.port);
+      settings.upstreamUrl = result.ok ? result.normalized : '';
+    }
     if (!raw) {
       writeJsonFileSync(this.settingsFile, settings);
     }
@@ -325,8 +330,13 @@ export class AppStore {
 
   updateSettings(patch: AppSettingsUpdate): AppSettings {
     const next = appSettingsSchema.parse({ ...this.settings, ...patch });
-    this.settings = next;
+    if (next.upstreamUrl || patch.upstreamUrl !== undefined) {
+      const result = validateUpstreamUrl(next.upstreamUrl, next.host, next.port);
+      if (!result.ok) throw new Error(result.error);
+      next.upstreamUrl = result.normalized;
+    }
     writeJsonFileSync(this.settingsFile, next);
+    this.settings = next;
     return { ...next };
   }
 

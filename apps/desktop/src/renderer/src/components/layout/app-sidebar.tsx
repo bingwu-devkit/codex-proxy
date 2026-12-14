@@ -18,12 +18,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { StatusDot, type StatusTone } from '@/components/sentry/status-primitives';
 import { APP_NAV_ITEMS } from '@/config/nav-config';
-import {
-  useCodexConfigStatus,
-  useDiscoveredClients,
-  useProxyStatus,
-  useUpdateState
-} from '@/lib/desktop-queries';
+import { useDiscoveredClients, useProxyStatus, useUpdateState } from '@/lib/desktop-queries';
 import { cn } from '@/lib/utils';
 
 const itemClass =
@@ -116,18 +111,16 @@ export default function AppSidebar() {
   const navigate = useNavigate();
   const { isMobile, state: sidebarState } = useSidebar();
   const { data: proxy } = useProxyStatus();
-  const { data: codex } = useCodexConfigStatus();
   const { data: discovered } = useDiscoveredClients();
   const { data: updateState } = useUpdateState();
 
   const discoveredCount = discovered?.length ?? 0;
-  const hasConfigWarning =
-    codex?.state === 'ExternalModified' || (!proxy?.running && codex?.state === 'TakenOver');
+  const hasConfigWarning = !!proxy && !proxy.targetBaseUrl;
 
   const proxyDotTone =
     proxy?.state === 'error'
       ? 'danger'
-      : !proxy?.running && codex?.state === 'TakenOver'
+      : hasConfigWarning
         ? 'warning'
         : proxy?.running
           ? 'success'
@@ -222,13 +215,7 @@ export default function AppSidebar() {
                     : '代理已停止'}
               </span>
               <span className='shrink-0 text-[10px] text-muted-foreground'>
-                {codex?.state === 'TakenOver'
-                  ? '已接管'
-                  : codex?.state === 'ExternalModified'
-                    ? '冲突'
-                    : codex?.state === 'Ready'
-                      ? '就绪'
-                      : '未配置'}
+                {proxy?.targetBaseUrl ? '上游已设置' : '未设置上游'}
               </span>
             </div>
             <div className='font-mono-tabular truncate text-[10px] text-muted-foreground'>

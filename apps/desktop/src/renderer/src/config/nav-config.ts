@@ -17,7 +17,7 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     title: '控制台总览',
     to: '/overview',
     icon: IconLayoutDashboard,
-    description: '运行状态、base_url 接管与实时流量概览'
+    description: '运行状态、上游地址与实时流量概览'
   },
   {
     title: '客户端规则',
@@ -35,6 +35,6 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     title: '设置',
     to: '/settings',
     icon: IconAdjustments,
-    description: '监听端口、出站代理、Codex 路径快照与托盘策略'
+    description: '上游地址、监听端口与托盘策略'
   }
 ];

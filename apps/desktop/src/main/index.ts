@@ -1,10 +1,9 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, autoUpdater, BrowserWindow, dialog, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, nativeImage, shell } from 'electron';
 import { ipcEvents } from '@codex-proxy/contracts/ipc';
 import { getAppInfo } from './app-info';
 import { renderBrandIconPng } from './brand-icon';
-import { CodexConfigManager } from './codex/config-manager';
 import { registerIpcHandlers } from './ipc';
 import { resolveElectronSystemProxy } from './network/system-proxy';
 import { computeProfileEffectivePreview } from './proxy/rules-engine';
@@ -16,7 +15,6 @@ import { AppUpdaterService } from './updater';
 
 let mainWindow: BrowserWindow | null = null;
 let isQuitting = false;
-let isQuitPromptOpen = false;
 
 async function openExternalHttpsUrl(url: string): Promise<void> {
   const parsed = URL.parse(url);
@@ -43,11 +41,9 @@ if (!gotSingleInstanceLock) {
 } else {
   let store: AppStore;
   let logStore: LogStore;
-  let configManager: CodexConfigManager;
   let proxyEngine: ProxyEngine;
   let trayManager: TrayManager;
   let updater: AppUpdaterService;
-  let isQuittingForUpdate = false;
 
   const showMainWindow = () => {
     if (!mainWindow) return;
@@ -57,8 +53,8 @@ if (!gotSingleInstanceLock) {
   };
 
   const syncTray = () => {
-    if (!trayManager || !proxyEngine || !configManager) return;
-    trayManager.update(proxyEngine.getStatus(), configManager.inspect(), updater?.getState());
+    if (!trayManager || !proxyEngine) return;
+    trayManager.update(proxyEngine.getStatus(), updater?.getState());
   };
 
   const broadcastProfiles = () => {
@@ -73,94 +69,9 @@ if (!gotSingleInstanceLock) {
     sendEventToRenderer(ipcEvents.rulesDiscoveredUpdated, store.listDiscoveredClients());
   };
 
-  const broadcastCodexState = () => {
-    const status = configManager.inspect();
-    sendEventToRenderer(ipcEvents.codexConfigStateChanged, status);
-    proxyEngine?.emitStatus();
-    syncTray();
-  };
-
-  const resolveTakeoverBeforeQuit = async (isForUpdate: boolean): Promise<boolean> => {
-    if (isQuitting || isQuitPromptOpen) return false;
-    const settings = store.getSettings();
-    const codexStatus = configManager.inspect();
-
-    if (codexStatus.state !== 'TakenOver') {
-      return true;
-    }
-
-    if (settings.quitTakeoverPolicy === 'auto_restore') {
-      try {
-        configManager.restore();
-        return true;
-      } catch (error) {
-        isQuitPromptOpen = true;
-        const choice = await dialog.showMessageBox({
-          type: 'warning',
-          title: isForUpdate
-            ? '安装更新前还原 config.toml 遇到冲突'
-            : '退出前还原 config.toml 遇到冲突',
-          message: '自动还原 Codex 配置失败',
-          detail: `${error instanceof Error ? error.message : String(error)}\n\n请选择${isForUpdate ? '安装' : '退出'}方式：`,
-          buttons: [
-            isForUpdate ? '保留外部修改并继续安装' : '保留外部修改并退出',
-            isForUpdate ? '仅还原原始 base_url 并继续安装' : '仅还原原始 base_url 并退出',
-            '取消'
-          ],
-          defaultId: 0,
-          cancelId: 2
-        });
-        isQuitPromptOpen = false;
-        if (choice.response === 2) return false;
-        if (choice.response === 1) {
-          try {
-            configManager.resolveConflict({ resolution: 'force_restore' });
-          } catch (e) {
-            console.error('Force restore failed on quit:', e);
-          }
-        } else {
-          configManager.resolveConflict({ resolution: 'keep_external' });
-        }
-        return true;
-      }
-    }
-
-    if (settings.quitTakeoverPolicy === 'prompt') {
-      isQuitPromptOpen = true;
-      const choice = await dialog.showMessageBox({
-        type: 'question',
-        title: isForUpdate ? '重启安装 Codex Proxy 更新' : '退出 Codex Proxy',
-        message: '当前 ~/.codex/config.toml 仍指向本地代理',
-        detail: isForUpdate
-          ? '安装更新期间代理将短暂停止。建议先还原原始 base_url 再重启安装，避免安装中途取消导致上游不可达。'
-          : '若直接退出而不还原，IDE / Codex 将暂时无法连接上游接口。建议还原原始 base_url 后退出。',
-        buttons: [
-          isForUpdate ? '还原配置并重启安装' : '还原配置并退出',
-          isForUpdate ? '保持接管并重启安装' : '保持接管直接退出',
-          '取消'
-        ],
-        defaultId: 0,
-        cancelId: 2
-      });
-      isQuitPromptOpen = false;
-      if (choice.response === 2) return false;
-      if (choice.response === 0) {
-        try {
-          configManager.restore();
-        } catch (e) {
-          console.error('Restore failed during quit prompt:', e);
-        }
-      }
-      return true;
-    }
-
-    return true;
-  };
-
   const cleanupBeforeExit = async () => {
     isQuitting = true;
     updater?.cancelStartupCheck();
-    configManager?.stopWatching();
     try {
       await proxyEngine?.stop({ forceAfterMs: 2_000 });
     } catch {
@@ -170,8 +81,7 @@ if (!gotSingleInstanceLock) {
   };
 
   const requestAppQuit = async () => {
-    const canQuit = await resolveTakeoverBeforeQuit(false);
-    if (!canQuit) return;
+    if (isQuitting) return;
     await cleanupBeforeExit();
     app.quit();
   };
@@ -216,13 +126,11 @@ if (!gotSingleInstanceLock) {
       store,
       logStore,
       proxyEngine,
-      configManager,
       updater,
       getWindow: () => mainWindow,
       openExternal: openExternalHttpsUrl,
       broadcastProfiles,
       broadcastDiscovered,
-      broadcastCodexState,
       syncTray
     });
 
@@ -239,9 +147,7 @@ if (!gotSingleInstanceLock) {
       if (!isRendererUrl(event.url)) event.preventDefault();
     });
 
-    window.on('focus', () => {
-      broadcastCodexState();
-    });
+    window.on('focus', () => {});
 
     window.on('close', (event) => {
       if (isQuitting) return;
@@ -293,17 +199,9 @@ if (!gotSingleInstanceLock) {
     showMainWindow();
   });
 
-  autoUpdater.on('before-quit-for-update', () => {
-    isQuittingForUpdate = true;
-  });
-
   app.on('before-quit', (event) => {
     if (isQuitting) return;
     event.preventDefault();
-    if (isQuittingForUpdate) {
-      void cleanupBeforeExit().then(() => app.quit());
-      return;
-    }
     void requestAppQuit();
   });
 
@@ -316,14 +214,7 @@ if (!gotSingleInstanceLock) {
     const settings = store.getSettings();
     logStore = new LogStore(dataDir, settings.logRetentionLimit);
 
-    configManager = new CodexConfigManager(dataDir, store, (status) => {
-      sendEventToRenderer(ipcEvents.codexConfigStateChanged, status);
-      proxyEngine?.emitStatus();
-      syncTray();
-    });
-
     proxyEngine = new ProxyEngine(store, logStore, {
-      getForwardTarget: () => configManager.getForwardTarget(),
       onStatusChanged: (status) => {
         sendEventToRenderer(ipcEvents.proxyStatusChanged, status);
         syncTray();
@@ -348,11 +239,8 @@ if (!gotSingleInstanceLock) {
       onStateChanged: (state) => {
         sendEventToRenderer(ipcEvents.updaterStateChanged, state);
         syncTray();
-      },
-      prepareForInstallQuit: () => resolveTakeoverBeforeQuit(true)
+      }
     });
-
-    configManager.startWatching();
 
     if (settings.autoStartProxy) {
       await proxyEngine.start();
@@ -368,36 +256,10 @@ if (!gotSingleInstanceLock) {
         await proxyEngine.stop();
         syncTray();
       },
-      onTakeoverConfig: async () => {
-        try {
-          configManager.takeover();
-          if (
-            proxyEngine.getStatus().state === 'waiting_config' &&
-            configManager.getForwardTarget()
-          ) {
-            await proxyEngine.start();
-          } else {
-            proxyEngine.emitStatus();
-          }
-        } catch (error) {
-          console.error('Tray takeover failed:', error);
-          showMainWindow();
-        }
-        syncTray();
-      },
-      onRestoreConfig: async () => {
-        try {
-          configManager.restore();
-        } catch (error) {
-          console.error('Tray restore failed:', error);
-          showMainWindow();
-        }
-        syncTray();
-      },
       onOpenUpdates: openUpdatesViewFromTray,
       onQuitApp: requestAppQuit
     });
-    trayManager.init(proxyEngine.getStatus(), configManager.inspect(), updater.getState());
+    trayManager.init(proxyEngine.getStatus(), updater.getState());
 
     const launchedMinimized = process.argv.includes('--minimized') || settings.startMinimizedToTray;
     createWindow(launchedMinimized);

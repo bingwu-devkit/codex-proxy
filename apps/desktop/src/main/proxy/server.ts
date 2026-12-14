@@ -110,13 +110,7 @@ function formatBindError(host: string, port: number, error: NodeJS.ErrnoExceptio
   }
 }
 
-export interface ForwardTarget {
-  provider: string;
-  baseUrl: string;
-}
-
 export interface ProxyEngineHooks {
-  getForwardTarget: () => ForwardTarget | null;
   onStatusChanged?: (status: ProxyStatus) => void;
   onLogAdded?: (entry: LogEntrySummary) => void;
   onLogUpdated?: (entry: LogEntrySummary) => void;
@@ -133,7 +127,6 @@ export class ProxyEngine {
   private errorCode: string | null = null;
   private activeHost: string;
   private activePort: number;
-  private pendingPortSync = false;
   private lastConnectivityCheck: ConnectivityCheck | null = null;
 
   constructor(
@@ -146,11 +139,6 @@ export class ProxyEngine {
     this.activePort = settings.port;
   }
 
-  setPendingPortSync(flag: boolean): void {
-    this.pendingPortSync = flag;
-    this.emitStatus();
-  }
-
   setLastConnectivityCheck(check: ConnectivityCheck | null): void {
     this.lastConnectivityCheck = check;
     this.emitStatus();
@@ -158,7 +146,6 @@ export class ProxyEngine {
 
   getStatus(): ProxyStatus {
     const settings = this.store.getSettings();
-    const target = this.hooks.getForwardTarget();
     const host = this.server ? this.activeHost : settings.host;
     const port = this.server ? this.activePort : settings.port;
 
@@ -168,13 +155,11 @@ export class ProxyEngine {
       host,
       port,
       listenUrl: formatListenUrl(host, port),
-      targetProvider: target?.provider ?? null,
-      targetBaseUrl: target?.baseUrl ?? null,
+      targetBaseUrl: settings.upstreamUrl || null,
       lastConnectivityCheck: this.lastConnectivityCheck ? { ...this.lastConnectivityCheck } : null,
       startedAt: this.startedAt,
       errorMessage: this.errorMessage,
       errorCode: this.errorCode,
-      pendingPortSync: this.pendingPortSync,
       stats: this.logStore.getStats()
     };
   }
@@ -188,8 +173,7 @@ export class ProxyEngine {
       return this.getStatus();
     }
 
-    const target = this.hooks.getForwardTarget();
-    if (!target) {
+    if (!this.store.getSettings().upstreamUrl) {
       this.state = 'waiting_config';
       this.errorMessage = null;
       this.errorCode = null;
@@ -257,7 +241,7 @@ export class ProxyEngine {
 
   async stop({ forceAfterMs }: { forceAfterMs?: number } = {}): Promise<ProxyStatus> {
     if (!this.server) {
-      this.state = this.hooks.getForwardTarget() ? 'stopped' : 'waiting_config';
+      this.state = this.store.getSettings().upstreamUrl ? 'stopped' : 'waiting_config';
       this.startedAt = null;
       this.emitStatus();
       return this.getStatus();
@@ -297,26 +281,21 @@ export class ProxyEngine {
     const method = (request.method ?? 'GET').toUpperCase();
     const incomingUrl = request.url ?? '/';
     const settings = this.store.getSettings();
-    const target = this.hooks.getForwardTarget();
 
     const rawBeforeHeaders = normalizeAndRedactHeaders(request.headers);
     const originator = headerValueToString(request.headers.originator).trim();
     const userAgent = headerValueToString(request.headers['user-agent']).trim();
 
-    if (!target) {
-      sendJsonError(
-        response,
-        503,
-        'Codex Proxy 未检测到有效的目标 base_url，请先在 ~/.codex/config.toml 完成配置'
-      );
+    if (!settings.upstreamUrl) {
+      sendJsonError(response, 503, '请先在设置中填写上游地址');
       return;
     }
 
     let upstreamBase: URL;
     try {
-      upstreamBase = new URL(target.baseUrl);
+      upstreamBase = new URL(settings.upstreamUrl);
     } catch {
-      sendJsonError(response, 500, '当前 config.toml 中的目标 base_url 格式无效');
+      sendJsonError(response, 500, '上游地址格式无效');
       return;
     }
 

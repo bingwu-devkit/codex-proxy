@@ -2,43 +2,22 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, useLocation } from '@tanstack/react-router';
 import {
-  IconAlertTriangle,
   IconBrandGithub,
   IconBug,
-  IconCopy,
   IconDeviceFloppy,
   IconDownload,
   IconExternalLink,
-  IconFileCode,
   IconFolderOpen,
-  IconHistory,
   IconInfoCircle,
   IconPalette,
   IconRefresh,
-  IconRestore,
   IconRotateClockwise,
   IconShieldLock,
   IconTag,
   IconTerminal2
 } from '@tabler/icons-react';
-import type { CodexBackupSnapshot } from '@codex-proxy/contracts/codex-config';
-import type {
-  AppSettings,
-  CloseBehavior,
-  QuitTakeoverPolicy,
-  ThemeMode
-} from '@codex-proxy/contracts/settings';
+import type { AppSettings, CloseBehavior, ThemeMode } from '@codex-proxy/contracts/settings';
 import { toast } from 'sonner';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle
-} from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -51,18 +30,12 @@ import {
   SelectValue
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import {
-  ConfigStateBadge,
-  SentryAlertBanner,
-  SentryBadge
-} from '@/components/sentry/status-primitives';
+import { SentryAlertBanner, SentryBadge } from '@/components/sentry/status-primitives';
 import { useTheme } from '@/components/themes/theme-provider';
 import {
   desktopQueryKeys,
   useAppInfo,
   useAppSettings,
-  useCodexBackups,
-  useCodexConfigStatus,
   useSystemPaths,
   useUpdateState
 } from '@/lib/desktop-queries';
@@ -93,10 +66,6 @@ function openExternalUrl(url: string): void {
     .catch((err) => toast.error(err instanceof Error ? err.message : '打开外部链接失败'));
 }
 
-function copyBackupUrl(url: string): void {
-  void navigator.clipboard.writeText(url).then(() => toast.success(`已复制 ${url}`));
-}
-
 function SettingsPage() {
   const { data: settings } = useAppSettings();
 
@@ -123,14 +92,10 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
   const { data: paths } = useSystemPaths();
   const { data: appInfo } = useAppInfo();
   const { data: updateState } = useUpdateState();
-  const { data: codex } = useCodexConfigStatus();
-  const { data: backups = [] } = useCodexBackups();
-
+  const [upstreamUrl, setUpstreamUrl] = useState(settings.upstreamUrl);
   const [host, setHost] = useState(settings.host);
   const [port, setPort] = useState(String(settings.port));
   const [logRetentionLimit, setLogRetentionLimit] = useState(String(settings.logRetentionLimit));
-
-  const [rollbackTarget, setRollbackTarget] = useState<CodexBackupSnapshot | null>(null);
 
   useEffect(() => {
     if (!hash) return;
@@ -147,57 +112,11 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
     onSuccess: (next) => {
       queryClient.setQueryData(desktopQueryKeys.settings, next);
       void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexConfig });
       toast.success('设置已保存并应用');
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : '保存设置失败');
     }
-  });
-
-  const inspectConfigMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.inspect(),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.codexBackups });
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success('已重新读取 config.toml');
-    }
-  });
-
-  const pickPathMutation = useMutation({
-    mutationFn: async () => {
-      const picked = await window.desktop.system.pickConfigFile();
-      if (!picked) return null;
-      return window.desktop.codexConfig.setPath({ path: picked });
-    },
-    onSuccess: (next) => {
-      if (!next) return;
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success(`已切换配置文件路径为 ${next.configPath}`);
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '切换路径失败')
-  });
-
-  const resetPathMutation = useMutation({
-    mutationFn: () => window.desktop.codexConfig.setPath({ path: null }),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      toast.success('已恢复默认 ~/.codex/config.toml 路径');
-    }
-  });
-
-  const rollbackBackupMutation = useMutation({
-    mutationFn: (id: string) => window.desktop.codexConfig.rollbackBackup(id),
-    onSuccess: (next) => {
-      queryClient.setQueryData(desktopQueryKeys.codexConfig, next);
-      void queryClient.invalidateQueries({ queryKey: desktopQueryKeys.proxyStatus });
-      setRollbackTarget(null);
-      toast.success('已无损还原该 provider 的 base_url，其余配置未作改动');
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : '还原 base_url 失败')
   });
 
   const checkUpdatesMutation = useMutation({
@@ -247,7 +166,14 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
       toast.error('监听地址不能为空');
       return;
     }
-    updateMutation.mutate({ host: host.trim(), port: parsedPort });
+    if (!upstreamUrl.trim()) {
+      toast.error('请填写上游地址');
+      return;
+    }
+    updateMutation.mutate(
+      { upstreamUrl: upstreamUrl.trim(), host: host.trim(), port: parsedPort },
+      { onSuccess: (next) => setUpstreamUrl(next.upstreamUrl) }
+    );
   };
 
   const saveRetentionLimit = () => {
@@ -278,12 +204,29 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
             <div>
               <h2 className='text-sm font-semibold text-foreground'>代理服务与安全控制</h2>
               <p className='text-[11px] text-muted-foreground'>
-                配置本地监听地址、端口同步策略与入站请求准入开关（出站请求默认跟随系统网络）
+                设置上游地址、本地监听地址与请求准入规则。更改监听地址后，请同步修改客户端配置。
               </p>
             </div>
           </div>
 
           <div className='space-y-4 p-4'>
+            <div className='space-y-1.5'>
+              <Label htmlFor='upstream' className='text-xs'>
+                上游地址（Base URL）
+              </Label>
+              <Input
+                id='upstream'
+                type='url'
+                placeholder='https://api.example.com/v1'
+                value={upstreamUrl}
+                onChange={(e) => setUpstreamUrl(e.target.value)}
+                className='sentry-debossed font-mono-tabular h-8 text-xs'
+              />
+              <p className='text-[11px] text-muted-foreground'>
+                填写服务商原地址，保留路径。仅本机回环地址支持
+                HTTP。认证信息由客户端提供，保存后新请求立即使用此地址。
+              </p>
+            </div>
             {isNonLoopback && (
               <SentryAlertBanner
                 tone='warning'
@@ -335,24 +278,6 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
               <div className='flex items-center justify-between gap-4 px-3.5 py-3'>
                 <div>
                   <div className='text-xs font-medium text-foreground'>
-                    端口变更时自动同步已接管的 config.toml
-                  </div>
-                  <div className='text-[11px] text-muted-foreground'>
-                    开启后，修改监听端口并重启代理成功时会自动更新已接管的
-                    base_url（保留原始备份；遇外部冲突自动中止）
-                  </div>
-                </div>
-                <Switch
-                  checked={settings.autoSyncPortToCodexConfig}
-                  onCheckedChange={(checked) =>
-                    updateMutation.mutate({ autoSyncPortToCodexConfig: checked })
-                  }
-                />
-              </div>
-
-              <div className='flex items-center justify-between gap-4 px-3.5 py-3'>
-                <div>
-                  <div className='text-xs font-medium text-foreground'>
                     仅放行 /responses 与 /models 路径白名单
                   </div>
                   <div className='text-[11px] text-muted-foreground'>
@@ -383,173 +308,6 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                   }
                 />
               </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Section 2: Codex config.toml Path, Read-Only Providers & Backup Snapshots */}
-        <section id='codex-config' className='rounded-lg border border-border bg-card'>
-          <div className='flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3'>
-            <div className='flex items-center gap-2'>
-              <IconFileCode className='size-4 text-primary' />
-              <div>
-                <div className='flex items-center gap-2'>
-                  <h2 className='text-sm font-semibold text-foreground'>
-                    Codex 配置文件与 base_url 备份
-                  </h2>
-                  {codex && <ConfigStateBadge state={codex.state} />}
-                  {codex?.isCustomPath && <SentryBadge tone='promotion'>自定义路径</SentryBadge>}
-                </div>
-                <p className='text-[11px] text-muted-foreground'>
-                  转发目标完全跟随你本机 Codex 的 config.toml；仅备份并无损改写
-                  [model_providers.*].base_url，不修改其他配置项
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className='space-y-4 p-4'>
-            <div className='flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/70 px-3 py-2.5'>
-              <span className='font-mono-tabular truncate text-xs text-foreground'>
-                {codex?.configPath ?? '~/.codex/config.toml'}
-              </span>
-              <div className='flex flex-wrap items-center gap-1.5'>
-                <Button
-                  size='xs'
-                  variant='outline'
-                  onClick={() => pickPathMutation.mutate()}
-                  disabled={pickPathMutation.isPending}
-                >
-                  更换路径
-                </Button>
-                {codex?.isCustomPath && (
-                  <Button size='xs' variant='outline' onClick={() => resetPathMutation.mutate()}>
-                    恢复默认
-                  </Button>
-                )}
-                <Button
-                  size='xs'
-                  variant='outline'
-                  onClick={() =>
-                    void window.desktop.system
-                      .openPath({ target: 'codexConfigDir' })
-                      .catch((e) => toast.error(e instanceof Error ? e.message : '打开失败'))
-                  }
-                >
-                  <IconFolderOpen className='size-3.5' />
-                  打开目录
-                </Button>
-                <Button
-                  size='xs'
-                  variant='outline'
-                  onClick={() => inspectConfigMutation.mutate()}
-                  disabled={inspectConfigMutation.isPending}
-                >
-                  <IconRefresh className='size-3.5' />
-                  重新读取
-                </Button>
-              </div>
-            </div>
-
-            {/* Read-only parsed providers overview */}
-            {codex && codex.providers.length > 0 && (
-              <div className='overflow-hidden rounded-md border border-border bg-background/60'>
-                <div className='border-b border-border bg-secondary/45 px-3 py-1.5 text-[11px] font-semibold text-foreground'>
-                  已解析的 [model_providers.*] 只读概览
-                </div>
-                <table className='w-full border-collapse text-left text-xs'>
-                  <tbody className='divide-y divide-border/60'>
-                    {codex.providers.map((p) => (
-                      <tr key={p.name}>
-                        <td className='font-mono-tabular px-3 py-2 font-medium text-foreground'>
-                          {p.name}
-                          {p.isCurrent && (
-                            <SentryBadge tone='accent' className='ml-2'>
-                              当前激活
-                            </SentryBadge>
-                          )}
-                        </td>
-                        <td className='font-mono-tabular px-3 py-2 text-[11px] text-muted-foreground'>
-                          {p.baseUrl ?? '（未配置 base_url）'}
-                        </td>
-                        <td className='px-3 py-2 text-right'>
-                          {p.hasBaseUrl ? (
-                            <SentryBadge tone='success'>可代理</SentryBadge>
-                          ) : (
-                            <SentryBadge tone='warning'>缺少 base_url</SentryBadge>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Historical base_url backup records */}
-            <div className='overflow-hidden rounded-md border border-border bg-background/60'>
-              <div className='flex items-center justify-between border-b border-border bg-secondary/45 px-3 py-1.5'>
-                <div className='flex items-center gap-1.5 text-[11px] font-semibold text-foreground'>
-                  <IconHistory className='size-3.5 text-primary' />
-                  base_url 历史备份记录
-                </div>
-                <SentryBadge tone='neutral'>{backups.length} / 20</SentryBadge>
-              </div>
-              {backups.length === 0 ? (
-                <div className='px-3 py-5 text-center text-xs text-muted-foreground'>
-                  尚未产生备份记录，首次启用 base_url 接管前会自动记录原始地址。
-                </div>
-              ) : (
-                <table className='w-full border-collapse text-left text-xs'>
-                  <thead>
-                    <tr className='border-b border-border text-[11px] font-medium text-muted-foreground'>
-                      <th className='px-3 py-2'>最近记录时间</th>
-                      <th className='px-3 py-2'>Provider / 备份 base_url</th>
-                      <th className='px-3 py-2 text-right'>操作</th>
-                    </tr>
-                  </thead>
-                  <tbody className='divide-y divide-border/60'>
-                    {backups.map((snap) => (
-                      <tr key={snap.id} className='hover:bg-accent/40'>
-                        <td className='font-mono-tabular px-3 py-2 text-[11px] whitespace-nowrap text-muted-foreground'>
-                          {formatDateTime(snap.createdAt)}
-                        </td>
-                        <td className='px-3 py-2'>
-                          <span className='font-mono-tabular font-medium text-foreground'>
-                            [{snap.providerName}]
-                          </span>
-                          <span className='font-mono-tabular ml-2 text-[11px] text-muted-foreground'>
-                            {snap.originalBaseUrl}
-                          </span>
-                        </td>
-                        <td
-                          aria-label='备份操作'
-                          className='px-3 py-2 text-right whitespace-nowrap'
-                        >
-                          <div className='inline-flex items-center gap-1.5'>
-                            <Button
-                              size='xs'
-                              variant='outline'
-                              onClick={() => copyBackupUrl(snap.originalBaseUrl)}
-                            >
-                              <IconCopy className='size-3' />
-                              复制
-                            </Button>
-                            <Button
-                              size='xs'
-                              variant='destructive-soft'
-                              onClick={() => setRollbackTarget(snap)}
-                            >
-                              <IconRestore className='size-3' />
-                              还原 base_url
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
             </div>
           </div>
         </section>
@@ -641,13 +399,13 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
             <div>
               <h2 className='text-sm font-semibold text-foreground'>应用行为、系统托盘与外观</h2>
               <p className='text-[11px] text-muted-foreground'>
-                配置窗口关闭策略、退出还原策略、自启动及明暗主题
+                配置窗口关闭策略、自启动及明暗主题
               </p>
             </div>
           </div>
 
           <div className='space-y-4 p-4'>
-            <div className='grid grid-cols-1 gap-3 sm:grid-cols-3'>
+            <div className='grid grid-cols-1 gap-3 sm:grid-cols-2'>
               <div className='space-y-1.5'>
                 <Label className='text-xs'>点击关闭主窗口时</Label>
                 <Select
@@ -669,38 +427,6 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                     </SelectItem>
                     <SelectItem value='quit' className='text-xs'>
                       直接彻底退出
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className='space-y-1.5'>
-                <Label className='text-xs'>彻底退出时处理已接管配置</Label>
-                <Select
-                  value={settings.quitTakeoverPolicy}
-                  onValueChange={(value) =>
-                    value &&
-                    updateMutation.mutate({ quitTakeoverPolicy: value as QuitTakeoverPolicy })
-                  }
-                >
-                  <SelectTrigger className='sentry-debossed h-8 w-full text-xs'>
-                    <SelectValue>
-                      {settings.quitTakeoverPolicy === 'auto_restore'
-                        ? '自动还原原始 base_url（推荐）'
-                        : settings.quitTakeoverPolicy === 'prompt'
-                          ? '弹窗询问我'
-                          : '保持接管直接退出'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value='auto_restore' className='text-xs'>
-                      自动还原原始 base_url（推荐）
-                    </SelectItem>
-                    <SelectItem value='prompt' className='text-xs'>
-                      弹窗询问我
-                    </SelectItem>
-                    <SelectItem value='keep' className='text-xs'>
-                      保持接管直接退出
                     </SelectItem>
                   </SelectContent>
                 </Select>
@@ -751,7 +477,7 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
                     打开应用时自动启动代理服务
                   </div>
                   <div className='text-[11px] text-muted-foreground'>
-                    检测到有效的 config.toml 目标 base_url 时自动监听本地端口
+                    已设置上游地址时自动监听本地端口
                   </div>
                 </div>
                 <Switch
@@ -1070,56 +796,6 @@ function SettingsForm({ settings }: { settings: AppSettings }) {
           </div>
         </section>
       </div>
-
-      {/* Rollback Confirmation (single-line base_url preview) */}
-      <AlertDialog
-        open={Boolean(rollbackTarget)}
-        onOpenChange={(o) => !o && setRollbackTarget(null)}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className='flex items-center gap-2'>
-              <IconAlertTriangle className='size-4 text-warning-content' />
-              确认还原 base_url？
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              仅无损替换目标区块中的 base_url 这一行，不会改动文件中其他
-              provider、模型、MCP、项目配置或注释。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {rollbackTarget && (
-            <div className='space-y-2 rounded-md border border-border bg-background/70 p-3 text-xs'>
-              <div className='flex items-center justify-between gap-2'>
-                <span className='text-muted-foreground'>目标区块</span>
-                <span className='font-mono-tabular font-semibold text-foreground'>
-                  [model_providers.{rollbackTarget.providerName}]
-                </span>
-              </div>
-              <div className='flex items-start justify-between gap-2 border-t border-border/60 pt-2'>
-                <span className='shrink-0 text-muted-foreground'>当前 base_url</span>
-                <span className='font-mono-tabular text-right text-[11px] break-all text-muted-foreground'>
-                  {codex?.providers.find((p) => p.name === rollbackTarget.providerName)?.baseUrl ??
-                    '（当前 config.toml 中未找到该区块）'}
-                </span>
-              </div>
-              <div className='flex items-start justify-between gap-2 border-t border-border/60 pt-2'>
-                <span className='shrink-0 text-muted-foreground'>恢复目标</span>
-                <span className='font-mono-tabular text-right text-[11px] font-medium break-all text-success-content'>
-                  {rollbackTarget.originalBaseUrl}
-                </span>
-              </div>
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel>取消</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => rollbackTarget && rollbackBackupMutation.mutate(rollbackTarget.id)}
-            >
-              确认仅还原 base_url
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </div>
   );
 }

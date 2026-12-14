@@ -1,3 +1,4 @@
+import { appSettingsUpdateSchema } from '@codex-proxy/contracts/settings';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -110,12 +111,9 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
       });
 
       const logStore = new LogStore(dataDir, 1000);
-      engine = new ProxyEngine(store, logStore, {
-        getForwardTarget: () => ({
-          provider: 'mock_provider',
-          baseUrl: `http://127.0.0.1:${upstreamPort}/v1`
-        })
-      });
+      engine = new ProxyEngine(store, logStore, {});
+      assert.equal((await engine.start()).state, 'waiting_config');
+      store.updateSettings({ upstreamUrl: 'http://127.0.0.1:' + upstreamPort + '/v1' });
       const started = await engine.start();
       assert.equal(started.running, true);
       const proxyPort = started.port;
@@ -221,6 +219,26 @@ describe('ProxyEngine end-to-end HTTP + SSE forwarding', () => {
         headers: { originator: 'Codex Desktop' }
       });
       assert.equal(blockedPath.statusCode, 404);
+
+      const nextUrl = 'http://127.0.0.1:' + upstreamPort + '/next';
+      store.updateSettings({ upstreamUrl: nextUrl + '/' });
+      assert.throws(() => store.updateSettings({ upstreamUrl: 'http://localhost:' + proxyPort }));
+      assert.throws(() => store.updateSettings({ port: upstreamPort }));
+      assert.throws(() => store.updateSettings({ upstreamUrl: '' }));
+      store.updateSettings(appSettingsUpdateSchema.parse({ themeMode: 'dark' }));
+      assert.equal(new AppStore(dataDir).getSettings().upstreamUrl, nextUrl);
+      assert.equal(engine.getStatus().targetBaseUrl, nextUrl);
+      const switched = await httpRequest({
+        port: proxyPort,
+        path: '/v1/models',
+        headers: { originator: 'Codex Desktop', authorization: 'Bearer top-secret-token' }
+      });
+      assert.equal(switched.statusCode, 200);
+      assert.equal(capturedUpstreamRequests.at(-1)?.url, '/next/v1/models');
+      assert.equal(
+        capturedUpstreamRequests.at(-1)?.headers.authorization,
+        'Bearer top-secret-token'
+      );
 
       // 5. Verify disk JSONL never contains plaintext secrets
       const diskLogs = fs.readFileSync(path.join(logStore.getLogsDir(), 'requests.jsonl'), 'utf8');

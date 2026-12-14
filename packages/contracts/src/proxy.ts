@@ -28,13 +28,11 @@ export const proxyStatusSchema = z.object({
   host: z.string(),
   port: z.number().int().min(1).max(65535),
   listenUrl: z.string(),
-  targetProvider: z.string().nullable(),
   targetBaseUrl: z.string().nullable(),
   lastConnectivityCheck: connectivityCheckSchema.nullable(),
   startedAt: z.string().nullable(),
   errorMessage: z.string().nullable(),
   errorCode: z.string().nullable(),
-  pendingPortSync: z.boolean(),
   stats: proxyStatsSchema
 });
 
